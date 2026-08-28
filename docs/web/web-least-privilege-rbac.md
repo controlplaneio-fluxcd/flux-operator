@@ -404,8 +404,3 @@ finding counts.
 | 8 | Namespace visibility                 | Wrapper lists namespaces with privileged base client | Visible namespace names after RBAC filtering                                                   |
 | 9 | Nodes dashboard and summary          | System reads Nodes, Pods, Jobs (cached informer), node Leases (uncached list) and node metrics cluster-wide | Name-less counts and totals for all users; node details and cluster-wide namespace pod counts (not filtered by user namespace) to users who can list nodes; bursting workloads filtered by user namespace |
 
-## Note
-
-Recent `ResourceSetInputProvider` tag filtering changes only reshape how tag
-lists are filtered, ordered, and grouped inside the controller. They do not add
-any new privileged backend path or require any extra Web UI RBAC grants.
