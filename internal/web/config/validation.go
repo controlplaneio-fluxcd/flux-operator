@@ -42,6 +42,12 @@ func ValidateWebConfigSpec(c *fluxcdv1.WebConfigSpec) error {
 		}
 	}
 
+	if c.PWA != nil {
+		if err := ValidatePWASpec(c.PWA); err != nil {
+			return fmt.Errorf("invalid PWA configuration: %w", err)
+		}
+	}
+
 	if c.UserActions != nil {
 		if err := ValidateUserActionsSpec(c.UserActions); err != nil {
 			return fmt.Errorf("invalid user actions configuration: %w", err)
@@ -61,6 +67,21 @@ func ValidateWebConfigSpec(c *fluxcdv1.WebConfigSpec) error {
 func ValidateMetricsSpec(m *fluxcdv1.MetricsSpec) error {
 	if m.ScrapeInterval != nil && m.ScrapeInterval.Duration < 0 {
 		return fmt.Errorf("scrapeInterval must be a positive duration")
+	}
+	return nil
+}
+
+// ValidatePWASpec validates the PWASpec configuration.
+func ValidatePWASpec(p *fluxcdv1.PWASpec) error {
+	if p == nil {
+		return nil
+	}
+	if p.Enabled == nil {
+		return fmt.Errorf("enabled must be set")
+	}
+	p.ShortName = strings.TrimSpace(p.ShortName)
+	if p.ShortName == "" {
+		return fmt.Errorf("shortName must be set")
 	}
 	return nil
 }

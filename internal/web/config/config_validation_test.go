@@ -105,6 +105,9 @@ func TestValidateWebConfig(t *testing.T) {
 }
 
 func TestValidateWebConfigSpec(t *testing.T) {
+	enabled := true
+	disabled := false
+
 	for _, tt := range []struct {
 		name    string
 		spec    fluxcdv1.WebConfigSpec
@@ -177,6 +180,54 @@ func TestValidateWebConfigSpec(t *testing.T) {
 					Anonymous: &fluxcdv1.AnonymousAuthenticationSpec{
 						Username: "test-user",
 					},
+				},
+			},
+			wantErr: "",
+		},
+		{
+			name: "valid PWA config",
+			spec: fluxcdv1.WebConfigSpec{
+				PWA: &fluxcdv1.PWASpec{
+					Enabled:   &enabled,
+					ShortName: "Flux Ops",
+				},
+			},
+			wantErr: "",
+		},
+		{
+			name: "disabled PWA config is valid",
+			spec: fluxcdv1.WebConfigSpec{
+				PWA: &fluxcdv1.PWASpec{
+					Enabled:   &disabled,
+					ShortName: "Flux Ops",
+				},
+			},
+			wantErr: "",
+		},
+		{
+			name: "PWA without enabled fails",
+			spec: fluxcdv1.WebConfigSpec{
+				PWA: &fluxcdv1.PWASpec{
+					ShortName: "Flux Ops",
+				},
+			},
+			wantErr: "enabled must be set",
+		},
+		{
+			name: "PWA without shortName fails",
+			spec: fluxcdv1.WebConfigSpec{
+				PWA: &fluxcdv1.PWASpec{
+					Enabled: &enabled,
+				},
+			},
+			wantErr: "shortName must be set",
+		},
+		{
+			name: "PWA shortName is trimmed",
+			spec: fluxcdv1.WebConfigSpec{
+				PWA: &fluxcdv1.PWASpec{
+					Enabled:   &enabled,
+					ShortName: "  Flux Ops  ",
 				},
 			},
 			wantErr: "",
@@ -304,6 +355,29 @@ func TestWebConfigSpec_FineGrainedAccessEnabled(t *testing.T) {
 			g.Expect(tt.spec.FineGrainedAccessEnabled()).To(Equal(tt.expected))
 		})
 	}
+}
+
+func TestValidatePWASpec(t *testing.T) {
+	enabled := true
+	disabled := false
+
+	t.Run("nil spec is valid", func(t *testing.T) {
+		g := NewWithT(t)
+		g.Expect(ValidatePWASpec(nil)).To(Succeed())
+	})
+
+	t.Run("shortName is trimmed", func(t *testing.T) {
+		g := NewWithT(t)
+		pwa := &fluxcdv1.PWASpec{Enabled: &enabled, ShortName: "  Flux Ops  "}
+		g.Expect(ValidatePWASpec(pwa)).To(Succeed())
+		g.Expect(pwa.ShortName).To(Equal("Flux Ops"))
+	})
+
+	t.Run("disabled spec still requires a shortName", func(t *testing.T) {
+		g := NewWithT(t)
+		err := ValidatePWASpec(&fluxcdv1.PWASpec{Enabled: &disabled})
+		g.Expect(err).To(MatchError("shortName must be set"))
+	})
 }
 
 func TestValidateMetricsSpec(t *testing.T) {

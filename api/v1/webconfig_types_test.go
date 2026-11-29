@@ -23,6 +23,23 @@ func TestWebConfigSpec_MetricsEnabled(t *testing.T) {
 	g.Expect((&WebConfigSpec{Metrics: &MetricsSpec{Disabled: true}}).MetricsEnabled()).To(BeFalse())
 }
 
+func TestWebConfigSpec_PWAEnabled(t *testing.T) {
+	g := NewWithT(t)
+
+	enabled := true
+	disabled := false
+
+	// The PWA feature is opt-in.
+	g.Expect((*WebConfigSpec)(nil).PWAEnabled()).To(BeFalse())
+	g.Expect((&WebConfigSpec{}).PWAEnabled()).To(BeFalse())
+	g.Expect((&WebConfigSpec{PWA: &PWASpec{}}).PWAEnabled()).To(BeFalse())
+	g.Expect((&WebConfigSpec{PWA: &PWASpec{Enabled: &disabled}}).PWAEnabled()).To(BeFalse())
+	g.Expect((&WebConfigSpec{PWA: &PWASpec{Enabled: &enabled}}).PWAEnabled()).To(BeTrue())
+
+	g.Expect((*PWASpec)(nil).IsEnabled()).To(BeFalse())
+	g.Expect((&PWASpec{}).IsEnabled()).To(BeFalse())
+}
+
 func TestWebConfigSpec_MetricsScrapeInterval(t *testing.T) {
 	g := NewWithT(t)
 

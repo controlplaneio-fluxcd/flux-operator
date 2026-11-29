@@ -140,6 +140,11 @@ type WebConfigSpec struct {
 	// +optional
 	Search *SearchSpec `json:"search"`
 
+	// PWA holds the Progressive Web App configuration.
+	// When omitted, the Web UI is not installable as a PWA.
+	// +optional
+	PWA *PWASpec `json:"pwa"`
+
 	// Metrics holds the pod metrics collection configuration.
 	// Defaults to collecting pod metrics every 60 seconds.
 	// +optional
@@ -180,6 +185,17 @@ func (c *WebConfigSpec) FineGrainedAccessEnabled() bool {
 // Metrics are collected by default when the spec is not set.
 func (c *WebConfigSpec) MetricsEnabled() bool {
 	return c == nil || c.Metrics == nil || !c.Metrics.Disabled
+}
+
+// PWAEnabled checks if the Progressive Web App feature is enabled.
+// The feature is disabled by default and when the spec is not set.
+func (c *WebConfigSpec) PWAEnabled() bool {
+	return c != nil && c.PWA.IsEnabled()
+}
+
+// IsEnabled checks if the Progressive Web App feature is enabled.
+func (p *PWASpec) IsEnabled() bool {
+	return p != nil && p.Enabled != nil && *p.Enabled
 }
 
 // MetricsScrapeInterval returns the pod metrics scrape interval,
@@ -362,6 +378,19 @@ type ImpersonationSpec struct {
 	// Defaults to "has(claims.groups) ? claims.groups : []".
 	// +optional
 	Groups string `json:"groups"`
+}
+
+// PWASpec holds the Progressive Web App configuration.
+type PWASpec struct {
+	// Enabled determines whether the Web UI is installable as a Progressive
+	// Web App. Omit the pwa block to disable the feature.
+	// +required
+	Enabled *bool `json:"enabled"`
+
+	// ShortName is the short name displayed under the app icon after the Web
+	// UI is installed. The full name remains "Flux Status".
+	// +required
+	ShortName string `json:"shortName"`
 }
 
 // MetricsSpec holds the pod metrics collection configuration.
