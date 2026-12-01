@@ -52,6 +52,10 @@ type Handler struct {
 	// Workload index
 	workloadIndex *WorkloadIndex
 
+	// PWA manifest rendered with the configured short name.
+	// It is nil when the PWA feature is disabled.
+	pwaManifest []byte
+
 	// Pod metrics ring buffer
 	metrics *MetricsCollector
 
@@ -108,8 +112,23 @@ func NewHandler(ctx context.Context, conf *fluxcdv1.WebConfigSpec, spaHandler ht
 		opt(h)
 	}
 
+	// Render the PWA manifest once per handler. The handler is recreated when
+	// the configuration changes, so the short name is always up to date.
+	if conf.PWAEnabled() {
+		manifest, err := loadPWAManifest(conf.PWA.ShortName)
+		if err != nil {
+			l.Error(err, "failed to load PWA manifest, the PWA feature will be disabled")
+		} else {
+			h.pwaManifest = manifest
+		}
+	}
+
 	// Create HTTP request multiplexer.
 	mux := http.NewServeMux()
+
+	// Handle the PWA assets before the SPA catch-all so they can be disabled.
+	mux.HandleFunc("/manifest.webmanifest", h.PWAManifestHandler)
+	mux.Handle("/sw.js", pwaServiceWorkerHandler(h.pwaManifest != nil, spaHandler))
 
 	// Handle SPA.
 	mux.Handle("/", spaHandler)
@@ -137,12 +156,26 @@ func NewHandler(ctx context.Context, conf *fluxcdv1.WebConfigSpec, spaHandler ht
 	// Limit request body size to 1MB to prevent abuse on POST endpoints.
 	// The cross-origin checks wrap the auth middleware so that they also
 	// cover the logout endpoint it serves.
+	pwaMux := pwaCookieMiddleware(h.pwaManifest != nil)(authMiddleware(mux))
 	handler := LoggingMiddleware(l, SecurityHeadersMiddleware(
 		GzipMiddleware(CacheControlMiddleware(MaxBodySizeMiddleware(1<<20)(
-			CrossOriginMiddleware(authMiddleware(mux)))))))
+			CrossOriginMiddleware(pwaMux),
+		))),
+	))
 
 	// The report cache is the only goroutine.
 	stopped := h.startReportCache(ctx, reportInterval)
 
 	return handler, stopped
+}
+
+// PWAManifestHandler serves the web app manifest with the configured short
+// name. It returns 404 when the PWA feature is disabled.
+func (h *Handler) PWAManifestHandler(w http.ResponseWriter, r *http.Request) {
+	if h.pwaManifest == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/manifest+json")
+	_, _ = w.Write(h.pwaManifest)
 }

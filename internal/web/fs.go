@@ -5,9 +5,16 @@ package web
 
 import (
 	"io/fs"
+	"mime"
 	"path/filepath"
 	"strings"
 )
+
+// Go's mime package does not know the web app manifest extension on every
+// platform, and http.FileServer would otherwise serve it as text/plain.
+func init() {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+}
 
 // FileSystem wraps an embedded filesystem to handle SPA routing.
 // It serves index.html for all non-existent file requests (404s).

@@ -51,6 +51,16 @@ effect(() => {
   } else {
     document.documentElement.classList.remove('dark')
   }
+
+  // Keep the browser chrome and the Android status bar of an installed PWA in
+  // sync with the applied theme.
+  const themeColor = document.querySelector('meta[name="theme-color"]')
+  if (themeColor) {
+    themeColor.setAttribute(
+      'content',
+      appliedTheme.value === themes.dark ? '#111827' : '#f9fafb'
+    )
+  }
 })
 
 // Listen for system theme changes when in auto mode

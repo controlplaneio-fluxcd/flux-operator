@@ -18,6 +18,7 @@ The `Config` API supports:
     - **OAuth2/OIDC** - Users authenticate via an OpenID Connect provider
 - **User Actions** - Optional auditing of user actions
 - **Search Configuration** - Option to enable cached search results for improved performance
+- **Progressive Web App** - Optional installable app metadata for Android and iOS home screens
 
 A YAML configuration file defines the settings to be used by the web UI server.
 This file must be specified with `--web-config=<path to file>` when starting the server.
@@ -136,6 +137,18 @@ spec:
     # refreshed in-memory cache instead of querying the Kubernetes API in realtime.
     # This reduces API server load and improves response latency for large clusters.
     cached: false # Optional, default is false.
+
+  # Progressive Web App configuration (optional).
+  # Omit this block to disable installing the Web UI as an app.
+  pwa:
+    # If true, the Web UI serves a web app manifest and registers a service
+    # worker so it can be installed from the browser and launched without
+    # the address bar.
+    enabled: true # Required when the pwa block is present.
+
+    # Short name displayed under the app icon after installation.
+    # The manifest keeps "Flux Status" as the full name.
+    shortName: Flux Status # Required.
 
   # Pod metrics collection configuration (optional)
   metrics:
@@ -390,6 +403,31 @@ but can lead to increased latency and API server load, especially in large clust
 When enabling the `cached` option, search queries are served from the cache instead of hitting the
 Kubernetes API server directly. This can significantly reduce response times and API server load
 for search operations, at the cost of potentially serving slightly stale data (`20s`).
+
+## Progressive Web App Configuration
+
+The Web UI can be installed as a Progressive Web App (PWA) on Android and iOS home screens.
+The feature is opt-in and disabled when the `pwa` block is omitted.
+
+```yaml
+spec:
+  pwa:
+    enabled: true
+    shortName: Flux Status
+```
+
+When enabled, the web server serves a manifest with the configured `shortName` and registers a
+service worker in the browser. The installed app launches in fullscreen mode (falling back to
+standalone), without the browser address bar or the Android status and navigation bars. The app
+shell is cached for offline access. The full app name remains `Flux Status`; `shortName` is the
+label shown under the home screen icon.
+
+The PWA requires a secure origin. Serve the Web UI over HTTPS; browsers do not register service
+workers over plain HTTP except on `localhost`.
+
+When the `pwa` block is removed or `enabled` is set to `false`, the manifest and service worker are
+no longer served, and the UI unregisters the worker and clears its caches on the next load.
+Existing home screen icons should be removed and reinstalled after changing the configuration.
 
 ## Metrics Configuration
 

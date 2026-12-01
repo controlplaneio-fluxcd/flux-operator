@@ -89,3 +89,7 @@ kubectl -n flux-system port-forward svc/flux-web 9080:9080
 To expose the Web UI externally, you can configure an Ingress or Gateway API resource as described in the
 [Web Ingress documentation](web-ingress.md). Make sure to secure the Web UI with TLS and
 [Single Sign-On](web-user-management.md#single-sign-on).
+
+To let users install the Web UI as an app on Android or iOS home screens, enable the `pwa` block
+in the Web UI configuration as described in the
+[Config API](web-config-api.md#progressive-web-app-configuration). The PWA requires HTTPS.

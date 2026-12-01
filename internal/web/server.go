@@ -96,6 +96,25 @@ func startWebServer(s *http.Server, tlsConfig *tls.Config, l logr.Logger) <-chan
 	return serverStopped
 }
 
+// newInitialHandler returns the temporary handler used before the first web
+// configuration is loaded. It serves the SPA but returns 503 for API requests
+// and hides the PWA assets until the configuration enables or disables them.
+func newInitialHandler(spaHandler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth.SetAnonymousAuthProviderCookie(w) // Always set auth-provider cookie.
+		setPWACookie(w, false)                 // PWA is disabled until configured.
+
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/"):
+			http.Error(w, "server not initialized", http.StatusServiceUnavailable)
+		case r.URL.Path == "/sw.js" || r.URL.Path == "/manifest.webmanifest":
+			http.NotFound(w, r)
+		default:
+			spaHandler.ServeHTTP(w, r)
+		}
+	})
+}
+
 // RunServer starts the web server and blocks
 // until the provided context is canceled.
 // Whenever a new configuration is received on the confChannel,
@@ -117,15 +136,9 @@ func RunServer(ctx context.Context, c cluster.Cluster,
 	// Build SPA handler.
 	spaHandler := http.FileServer(http.FS(NewFileSystem(web.GetFS())))
 
-	// Initialize HTTP handler with one that serves the SPA but 503 on API requests.
-	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		auth.SetAnonymousAuthProviderCookie(w) // Always set auth-provider cookie.
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			http.Error(w, "server not initialized", http.StatusServiceUnavailable)
-			return
-		}
-		spaHandler.ServeHTTP(w, r)
-	})
+	// Initialize HTTP handler with one that serves the SPA but 503 on API
+	// requests. This handler is replaced once the first configuration arrives.
+	handler := newInitialHandler(spaHandler)
 
 	// Start server using the handler on a goroutine. Guard the handler
 	// with a mutex so that it can be swapped on configuration updates.
