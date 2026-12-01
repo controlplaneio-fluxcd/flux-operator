@@ -12,13 +12,14 @@ including transport modes, security settings, and how to restrict access to your
 
 The `flux-operator-mcp serve` command accepts the following flags:
 
-| Flag             | Description                                 | Default |
-|------------------|---------------------------------------------|---------|
-| `--transport`    | The transport protocol (stdio or http)      | stdio   |
-| `--port`         | The port to listen on (for http)            | 8080    |
-| `--read-only`    | Run in read-only mode                       | false   |
-| `--mask-secrets` | Mask secret values                          | true    |
-| `--kube-as`      | Kubernetes account to impersonate           | none    |
+| Flag             | Description                                         | Default                                       |
+|------------------|-----------------------------------------------------|-----------------------------------------------|
+| `--transport`    | The transport protocol (stdio or http)              | stdio                                         |
+| `--addr`         | The address to bind to (for http)                   | 127.0.0.1 (local), all interfaces (in-cluster) |
+| `--port`         | The port to listen on (for http)                    | 8080                                          |
+| `--read-only`    | Run in read-only mode                               | false                                         |
+| `--mask-secrets` | Mask secret values                                  | true                                          |
+| `--kube-as`      | Kubernetes account to impersonate                   | none                                          |
 
 ## Transport Modes
 
@@ -66,6 +67,18 @@ To use Streamable HTTP (`http`), start the server with:
 export KUBECONFIG=$HOME/.kube/config
 flux-operator-mcp serve --transport http --port 8080
 ```
+
+Per the MCP security guidance, when the server runs outside a Kubernetes cluster it binds
+to `127.0.0.1` by default, so it is not exposed on the network. To listen on a different
+address, use `--addr` (without a port):
+
+```shell
+flux-operator-mcp serve --transport http --addr 0.0.0.0 --port 8080
+```
+
+When the server runs inside a Kubernetes cluster, it binds to all interfaces by default so
+that it can be reached through the pod network (Service endpoints and the kubelet probes),
+which do not connect over loopback.
 
 To connect to the server over http, use the following configuration:
 

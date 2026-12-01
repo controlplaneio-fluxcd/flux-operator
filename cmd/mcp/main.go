@@ -55,6 +55,7 @@ type rootFlags struct {
 	readOnly        bool
 	transport       string
 	port            int
+	addr            string
 	toolCallLogFile string
 }
 
@@ -76,6 +77,8 @@ func init() {
 		"The transport protocol to use for the MCP server. Options: [stdio, http].")
 	rootCmd.PersistentFlags().IntVar(&rootArgs.port, "port", 8080,
 		"The port to use for the MCP server. This is only used when the transport is not 'stdio'.")
+	rootCmd.PersistentFlags().StringVar(&rootArgs.addr, "addr", "",
+		"The address to bind the MCP server to. This is only used when the transport is not 'stdio'. It cannot contain a port (use --port instead).")
 	rootCmd.PersistentFlags().StringVar(&rootArgs.toolCallLogFile, "tool-call-log-file", "",
 		"Path to a JSONL file for appending MCP tool call inputs and outputs.")
 	addKubeConfigFlags(rootCmd)
@@ -255,8 +258,16 @@ func serveCmdRun(cmd *cobra.Command, args []string) error {
 	}
 
 	// If the code reaches here, we have an HTTP server to start.
+
+	// MCP spec says local servers should bind to localhost:
+	// https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#security-&-endpoint
+	if rootArgs.addr == "" && !inCluster {
+		rootArgs.addr = "127.0.0.1"
+	}
+	addr := fmt.Sprintf("%s:%d", rootArgs.addr, rootArgs.port)
+
 	httpServer := &http.Server{
-		Addr:    fmt.Sprintf(":%d", rootArgs.port),
+		Addr:    addr,
 		Handler: mcpHandler,
 	}
 	go func() {
