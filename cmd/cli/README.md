@@ -396,7 +396,9 @@ This command performs the following steps:
 
 Authentication for the destination registry uses the local Docker config file.
 The source registry (`ghcr.io`) can be authenticated with `--pull-token` or
-`--pull-token-stdin`, otherwise the Docker config is used as well.
+`--pull-token-stdin`, otherwise the Docker config is used as well. Enterprise
+variant images are pulled from `cpar.dev` by default; use
+`--enterprise-registry=ghcr` to pull them from `ghcr.io` instead.
 
 - `flux-operator distro mirror <destination>`: Mirrors the Flux distribution to a destination registry.
   The destination is a positional argument, e.g. `registry.example.com/flux`.
@@ -407,6 +409,8 @@ The source registry (`ghcr.io`) can be authenticated with `--pull-token` or
       plus `source-watcher` for Flux 2.7+).
     - `--variant`: Distribution variant (`upstream-alpine`, `enterprise-alpine`,
       `enterprise-distroless`, `enterprise-distroless-fips`). Default `upstream-alpine`.
+    - `--enterprise-registry`: Registry serving the enterprise variant images
+      (`cpar` or `ghcr`). Default `cpar`.
     - `--include-operator-image`: Also mirror the Flux Operator container image (default `true`).
     - `--include-operator-cli-image`: Also mirror the Flux Operator CLI container image (default `true`).
     - `--include-operator-chart`: Also mirror the Flux Operator Helm chart (default `true`).
