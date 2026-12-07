@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 	"golang.org/x/mod/sumdb/dirhash"
 )
@@ -73,7 +72,7 @@ func (m *ManifestsAttestation) ToJSON() ([]byte, error) {
 // Sign scans the specified directory recursively for files, calculates their checksum,
 // and generates an attestation for the manifests.
 // It returns the signed JWT token and the list of files included in the attestation.
-func (m *ManifestsAttestation) Sign(privateKey *EdPrivateKey, dirPath string, ignore []string) (string, []string, error) {
+func (m *ManifestsAttestation) Sign(privateKey *SigningPrivateKey, dirPath string, ignore []string) (string, []string, error) {
 	if privateKey == nil {
 		return "", nil, ErrPrivateKeyRequired
 	}
@@ -121,22 +120,19 @@ func (m *ManifestsAttestation) Sign(privateKey *EdPrivateKey, dirPath string, ig
 	return tokenString, files, nil
 }
 
-// Verify checks the signature of the JWT token, scans the specified directory,
+// Verify checks the ML-DSA-87 signature of the JWT token using the given public key,
+// whose KeyID must match the token KID, scans the specified directory,
 // and verifies that the checksum matches the one in the attestation.
 // It returns a list of files that were scanned and an error if verification fails.
-func (m *ManifestsAttestation) Verify(jwtData []byte, publicKey *EdPublicKey, dirPath string, ignore []string) ([]string, error) {
+func (m *ManifestsAttestation) Verify(jwtData []byte, publicKey *SigningPublicKey, dirPath string, ignore []string) ([]string, error) {
 	if publicKey == nil {
 		return nil, ErrPublicKeyRequired
 	}
 
 	// Parse the JWT token to extract the claims and verify the signature.
-	jws, err := jose.ParseSignedCompact(strings.TrimSpace(string(jwtData)), []jose.SignatureAlgorithm{jose.EdDSA})
+	payload, err := verifySignedToken(jwtData, publicKey)
 	if err != nil {
-		return nil, InvalidAttestationError(ErrParseToken)
-	}
-	payload, err := jws.Verify(publicKey.Key)
-	if err != nil {
-		return nil, InvalidAttestationError(ErrVerifySig)
+		return nil, InvalidAttestationError(err)
 	}
 
 	var att Attestation

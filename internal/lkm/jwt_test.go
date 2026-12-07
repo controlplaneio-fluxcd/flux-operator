@@ -5,11 +5,15 @@ package lkm
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 
+	"github.com/go-jose/go-jose/v4"
 	. "github.com/onsi/gomega"
 )
 
@@ -81,7 +85,7 @@ func TestVerifyToken(t *testing.T) {
 		g.Expect(err).ToNot(HaveOccurred())
 
 		// Create a malformed JWT token (just base64 header and payload, no signature)
-		malformedToken := "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ0ZXN0LWlzc3VlciJ9"
+		malformedToken := "eyJhbGciOiJNTC1EU0EtODciLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJ0ZXN0LWlzc3VlciJ9"
 
 		_, err = VerifySignedToken([]byte(malformedToken), jwksData)
 		g.Expect(err).To(HaveOccurred())
@@ -93,7 +97,7 @@ func TestVerifyToken(t *testing.T) {
 		publicKey, privateKey := genTestKeys(t)
 
 		// Create a private key without KeyID to generate token without kid header
-		privateKeyNoKID := &EdPrivateKey{
+		privateKeyNoKID := &SigningPrivateKey{
 			Key:    privateKey.Key,
 			KeyID:  "", // Empty KeyID
 			Issuer: privateKey.Issuer,
@@ -124,7 +128,7 @@ func TestVerifyToken(t *testing.T) {
 		g.Expect(err).ToNot(HaveOccurred())
 
 		// Create JWKs with different key ID
-		differentPublicKey := &EdPublicKey{
+		differentPublicKey := &SigningPublicKey{
 			Key:   publicKey.Key,
 			KeyID: "different-key-id", // Different key ID
 		}
@@ -173,7 +177,7 @@ func TestVerifyToken(t *testing.T) {
 		invalidJWKs := []byte(`{"invalid": "jwks"}`)
 		_, err = VerifySignedToken([]byte(token), invalidJWKs)
 		g.Expect(err).To(HaveOccurred())
-		g.Expect(errors.Is(err, ErrKIDNotFoundInJWKs)).To(BeTrue())
+		g.Expect(errors.Is(err, ErrKeySetEmpty)).To(BeTrue())
 	})
 }
 
@@ -190,11 +194,6 @@ func TestGenerateJWT(t *testing.T) {
 
 		// JWT should have 3 parts separated by dots
 		g.Expect(strings.Count(token, ".")).To(Equal(2))
-
-		// Verify we can extract the key ID
-		keyID, err := GetKeyIDFromToken([]byte(token))
-		g.Expect(err).ToNot(HaveOccurred())
-		g.Expect(keyID).To(Equal(privateKey.KeyID))
 	})
 
 	t.Run("fails with nil private key", func(t *testing.T) {
@@ -236,84 +235,229 @@ func TestGenerateJWT(t *testing.T) {
 	})
 }
 
-func TestGetKeyIDFromToken(t *testing.T) {
-	t.Run("extracts key ID from valid token", func(t *testing.T) {
-		g := NewWithT(t)
-		payload := `{"iss":"issuer","sub":"subject","aud":"audience","iat":1735686000}`
-		_, privateKey := genTestKeys(t)
+func TestVerifySignedToken_Rejections(t *testing.T) {
+	payload := []byte(`{"iss":"test-issuer","sub":"test-subject"}`)
+	publicKey, privateKey := genTestKeys(t)
+	jwksData := marshalTestKeySet(t, "", testJWK(publicKey.Key, publicKey.KeyID, string(SigningAlgorithm)))
 
-		token, err := GenerateSignedToken([]byte(payload), privateKey)
+	t.Run("rejects EdDSA signed token", func(t *testing.T) {
+		g := NewWithT(t)
+		_, edPrivateKey, err := ed25519.GenerateKey(rand.Reader)
+		g.Expect(err).ToNot(HaveOccurred())
+		token := signTestToken(t, jose.EdDSA, edPrivateKey, publicKey.KeyID, payload)
+
+		_, err = VerifySignedToken([]byte(token), jwksData)
+		g.Expect(errors.Is(err, ErrParseToken)).To(BeTrue())
+
+		_, err = PublicKeyForToken([]byte(token), jwksData)
+		g.Expect(errors.Is(err, ErrParseToken)).To(BeTrue())
+
+		_, err = GetLicenseFromToken([]byte(token), publicKey)
+		g.Expect(errors.Is(err, ErrParseToken)).To(BeTrue())
+	})
+
+	for _, tc := range []struct {
+		alg    jose.SignatureAlgorithm
+		params mldsa.Parameters
+	}{
+		{jose.MLDSA44, mldsa.MLDSA44()},
+		{jose.MLDSA65, mldsa.MLDSA65()},
+	} {
+		t.Run("rejects "+string(tc.alg)+" signed token", func(t *testing.T) {
+			g := NewWithT(t)
+			key, err := mldsa.GenerateKey(tc.params)
+			g.Expect(err).ToNot(HaveOccurred())
+			token := signTestToken(t, tc.alg, key, publicKey.KeyID, payload)
+
+			_, err = VerifySignedToken([]byte(token), jwksData)
+			g.Expect(errors.Is(err, ErrParseToken)).To(BeTrue())
+
+			_, err = GetLicenseFromToken([]byte(token), publicKey)
+			g.Expect(errors.Is(err, ErrParseToken)).To(BeTrue())
+		})
+
+	}
+
+	t.Run("rejects ML-DSA-87 signed token with other header alg", func(t *testing.T) {
+		g := NewWithT(t)
+		token, err := GenerateSignedToken(payload, privateKey)
 		g.Expect(err).ToNot(HaveOccurred())
 
-		keyID, err := GetKeyIDFromToken([]byte(token))
-		g.Expect(err).ToNot(HaveOccurred())
-		g.Expect(keyID).To(Equal(privateKey.KeyID))
-	})
-
-	t.Run("fails with invalid token", func(t *testing.T) {
-		g := NewWithT(t)
-
-		keyID, err := GetKeyIDFromToken([]byte("invalid-token"))
-		g.Expect(err).To(HaveOccurred())
-		g.Expect(keyID).To(BeEmpty())
-		g.Expect(errors.Is(err, ErrParseToken)).To(BeTrue())
-	})
-
-	t.Run("fails with empty token", func(t *testing.T) {
-		g := NewWithT(t)
-
-		keyID, err := GetKeyIDFromToken([]byte(""))
-		g.Expect(err).To(HaveOccurred())
-		g.Expect(keyID).To(BeEmpty())
-		g.Expect(errors.Is(err, ErrParseToken)).To(BeTrue())
-	})
-
-	t.Run("fails with malformed JWT (missing signature)", func(t *testing.T) {
-		g := NewWithT(t)
-		// JWT with only header and payload, no signature
-		malformedToken := "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ0ZXN0In0"
-
-		keyID, err := GetKeyIDFromToken([]byte(malformedToken))
-		g.Expect(err).To(HaveOccurred())
-		g.Expect(keyID).To(BeEmpty())
-		g.Expect(errors.Is(err, ErrParseToken)).To(BeTrue())
-	})
-
-	t.Run("fails with token missing kid header", func(t *testing.T) {
-		g := NewWithT(t)
-		_, privateKey := genTestKeys(t)
-
-		// Create a private key without KeyID
-		privateKeyNoKID := &EdPrivateKey{
-			Key:    privateKey.Key,
-			KeyID:  "", // Empty KeyID
-			Issuer: privateKey.Issuer,
+		for _, alg := range []string{"ML-DSA-65", "EdDSA", "none"} {
+			modified := replaceTestTokenAlg(t, token, string(SigningAlgorithm), alg)
+			_, err = VerifySignedToken([]byte(modified), jwksData)
+			g.Expect(errors.Is(err, ErrParseToken)).To(BeTrue(), alg)
 		}
+	})
 
-		payload := `{"iss":"test-issuer"}`
-		token, err := GenerateSignedToken([]byte(payload), privateKeyNoKID)
+	t.Run("rejects unknown kid", func(t *testing.T) {
+		g := NewWithT(t)
+		otherKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
+		g.Expect(err).ToNot(HaveOccurred())
+		token, err := GenerateSignedToken(payload, &SigningPrivateKey{Key: otherKey, KeyID: "unknown-kid"})
 		g.Expect(err).ToNot(HaveOccurred())
 
-		keyID, err := GetKeyIDFromToken([]byte(token))
-		g.Expect(err).To(HaveOccurred())
-		g.Expect(keyID).To(BeEmpty())
-		g.Expect(errors.Is(err, ErrKIDNotFoundInHeaders)).To(BeTrue())
+		_, err = VerifySignedToken([]byte(token), jwksData)
+		g.Expect(errors.Is(err, ErrKIDNotFoundInJWKs)).To(BeTrue())
+
+		_, err = PublicKeyForToken([]byte(token), jwksData)
+		g.Expect(errors.Is(err, ErrKeyNotFound)).To(BeTrue())
+
+		_, err = GetLicenseFromToken([]byte(token), publicKey)
+		g.Expect(errors.Is(err, ErrKIDMismatch)).To(BeTrue())
+	})
+
+	t.Run("does not fall back to other keys in the set", func(t *testing.T) {
+		g := NewWithT(t)
+		otherPublicKey, otherPrivateKey := genTestKeys(t)
+		otherPrivateKey.KeyID = "other-kid"
+		token, err := GenerateSignedToken(payload, otherPrivateKey)
+		g.Expect(err).ToNot(HaveOccurred())
+
+		// The set holds the signing key under a different kid.
+		data := marshalTestKeySet(t, "",
+			testJWK(publicKey.Key, "other-kid", string(SigningAlgorithm)),
+			testJWK(otherPublicKey.Key, "test-key-id", string(SigningAlgorithm)),
+		)
+		_, err = VerifySignedToken([]byte(token), data)
+		g.Expect(errors.Is(err, ErrVerifySig)).To(BeTrue())
+	})
+
+	t.Run("rejects JWKs with Ed25519 key for the token kid", func(t *testing.T) {
+		g := NewWithT(t)
+		edPublicKey, _, err := ed25519.GenerateKey(rand.Reader)
+		g.Expect(err).ToNot(HaveOccurred())
+		token, err := GenerateSignedToken(payload, privateKey)
+		g.Expect(err).ToNot(HaveOccurred())
+
+		data := marshalTestKeySet(t, "", testJWK(edPublicKey, privateKey.KeyID, "EdDSA"))
+		_, err = VerifySignedToken([]byte(token), data)
+		g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+
+		_, err = PublicKeyForToken([]byte(token), data)
+		g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+	})
+
+	t.Run("rejects ML-DSA-87 header with non ML-DSA-87 public key", func(t *testing.T) {
+		g := NewWithT(t)
+		key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+		g.Expect(err).ToNot(HaveOccurred())
+
+		header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"ML-DSA-87","kid":"test-key-id","typ":"JWT"}`))
+		signingInput := header + "." + base64.RawURLEncoding.EncodeToString(payload)
+		sig, err := key.Sign(nil, []byte(signingInput), nil)
+		g.Expect(err).ToNot(HaveOccurred())
+		token := signingInput + "." + base64.RawURLEncoding.EncodeToString(sig)
+
+		_, err = GetLicenseFromToken([]byte(token), &SigningPublicKey{Key: key.PublicKey(), KeyID: "test-key-id"})
+		g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+	})
+
+	t.Run("rejects nil and zero-value public keys", func(t *testing.T) {
+		g := NewWithT(t)
+		token, err := GenerateSignedToken(payload, privateKey)
+		g.Expect(err).ToNot(HaveOccurred())
+
+		for _, key := range []*mldsa.PublicKey{nil, {}} {
+			_, err = GetLicenseFromToken([]byte(token), &SigningPublicKey{Key: key, KeyID: privateKey.KeyID})
+			g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+		}
+	})
+
+	t.Run("rejects signing with non ML-DSA-87 private key", func(t *testing.T) {
+		g := NewWithT(t)
+		key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+		g.Expect(err).ToNot(HaveOccurred())
+
+		_, err = GenerateSignedToken(payload, &SigningPrivateKey{Key: key, KeyID: "kid"})
+		g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+	})
+
+	t.Run("signs with ML-DSA-87 header", func(t *testing.T) {
+		g := NewWithT(t)
+		token, err := GenerateSignedToken(payload, privateKey)
+		g.Expect(err).ToNot(HaveOccurred())
+
+		jws, err := ParseSignedToken([]byte(token))
+		g.Expect(err).ToNot(HaveOccurred())
+		g.Expect(jws.Signatures[0].Protected.Algorithm).To(Equal("ML-DSA-87"))
+		g.Expect(jws.Signatures[0].Protected.KeyID).To(Equal(privateKey.KeyID))
 	})
 }
 
-// genTestKeys generates a test EdPublicKey and EdPrivateKey pair
-func genTestKeys(t *testing.T) (*EdPublicKey, *EdPrivateKey) {
+// genTestKeys generates a test ML-DSA-87 SigningPublicKey and SigningPrivateKey pair.
+func genTestKeys(t *testing.T) (*SigningPublicKey, *SigningPrivateKey) {
 	g := NewWithT(t)
 
-	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	g.Expect(err).ToNot(HaveOccurred())
 
-	return &EdPublicKey{
-		Key:   publicKey,
+	return &SigningPublicKey{
+		Key:   privateKey.PublicKey(),
 		KeyID: "test-key-id",
-	}, &EdPrivateKey{
+	}, &SigningPrivateKey{
 		Key:    privateKey,
 		KeyID:  "test-key-id",
 		Issuer: "test-issuer",
 	}
+}
+
+// newTestPublicKey generates an ML-DSA-87 public key.
+func newTestPublicKey() (*mldsa.PublicKey, error) {
+	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		return nil, err
+	}
+	return privateKey.PublicKey(), nil
+}
+
+// testJWK returns a signing JWK for the given key, key ID and algorithm.
+func testJWK(key any, keyID, alg string) jose.JSONWebKey {
+	return jose.JSONWebKey{
+		Key:       key,
+		KeyID:     keyID,
+		Algorithm: alg,
+		Use:       UseTypeSig,
+	}
+}
+
+// marshalTestKeySet returns the JSON encoding of a key set
+// with the given issuer and keys, bypassing validation.
+func marshalTestKeySet(t *testing.T, issuer string, keys ...jose.JSONWebKey) []byte {
+	t.Helper()
+	data, err := json.Marshal(SigningKeySet{Issuer: issuer, Keys: keys})
+	NewWithT(t).Expect(err).ToNot(HaveOccurred())
+	return data
+}
+
+// signTestToken signs the payload with the given algorithm and key
+// and returns a compact JWT with the kid header set.
+func signTestToken(t *testing.T, alg jose.SignatureAlgorithm, key any, kid string, payload []byte) string {
+	t.Helper()
+	g := NewWithT(t)
+	opts := jose.SignerOptions{}
+	opts.WithType("JWT")
+	opts.WithHeader("kid", kid)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: alg, Key: key}, &opts)
+	g.Expect(err).ToNot(HaveOccurred())
+	obj, err := signer.Sign(payload)
+	g.Expect(err).ToNot(HaveOccurred())
+	token, err := obj.CompactSerialize()
+	g.Expect(err).ToNot(HaveOccurred())
+	return token
+}
+
+// replaceTestTokenAlg rewrites the alg value in the protected header
+// of a compact JWT, keeping the payload and signature.
+func replaceTestTokenAlg(t *testing.T, token, from, to string) string {
+	t.Helper()
+	g := NewWithT(t)
+	parts := strings.Split(token, ".")
+	g.Expect(parts).To(HaveLen(3))
+	header, err := base64.RawURLEncoding.DecodeString(parts[0])
+	g.Expect(err).ToNot(HaveOccurred())
+	newHeader := strings.Replace(string(header), `"alg":"`+from+`"`, `"alg":"`+to+`"`, 1)
+	g.Expect(newHeader).ToNot(Equal(string(header)))
+	parts[0] = base64.RawURLEncoding.EncodeToString([]byte(newHeader))
+	return strings.Join(parts, ".")
 }

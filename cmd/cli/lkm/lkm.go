@@ -21,16 +21,12 @@ type VerifyResult struct {
 }
 
 // VerifyLicenseKey verifies a signed JWT license key using the provided
-// JWKS public key set. It validates the signature, claims, expiry,
+// JWKS public key set. The token must be signed with ML-DSA-87 by the key
+// matching its KID header. It validates the signature, claims, expiry,
 // checks that the license is not revoked (if revokedKeysJSON is non-nil),
 // and checks that the license contains all required SKU capabilities.
 func VerifyLicenseKey(jwksData, jwtData, revokedKeysJSON []byte, skus ...string) (*VerifyResult, error) {
-	kid, err := lkm.GetKeyIDFromToken(jwtData)
-	if err != nil {
-		return nil, lkm.InvalidLicenseKeyError(err)
-	}
-
-	pk, err := lkm.EdPublicKeyFromSet(jwksData, kid)
+	pk, err := lkm.PublicKeyForToken(jwtData, jwksData)
 	if err != nil {
 		return nil, lkm.InvalidLicenseKeyError(err)
 	}

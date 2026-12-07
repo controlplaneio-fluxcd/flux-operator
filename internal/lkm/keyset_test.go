@@ -5,12 +5,14 @@ package lkm
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	. "github.com/onsi/gomega"
@@ -37,14 +39,14 @@ func TestNewPrivateKeySet(t *testing.T) {
 	g.Expect(keySet.Keys).To(BeEmpty())
 }
 
-func TestEdKeySet_AddPublicKey(t *testing.T) {
+func TestSigningKeySet_AddPublicKey(t *testing.T) {
 	g := NewWithT(t)
 
 	// Generate test keys
-	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
+	publicKey, err := newTestPublicKey()
 	g.Expect(err).ToNot(HaveOccurred())
 
-	publicKey2, _, err := ed25519.GenerateKey(rand.Reader)
+	publicKey2, err := newTestPublicKey()
 	g.Expect(err).ToNot(HaveOccurred())
 
 	t.Run("successfully adds public key", func(t *testing.T) {
@@ -56,7 +58,7 @@ func TestEdKeySet_AddPublicKey(t *testing.T) {
 		g.Expect(keySet.Keys).To(HaveLen(1))
 		g.Expect(keySet.Keys[0].KeyID).To(Equal("key1"))
 		g.Expect(keySet.Keys[0].Key).To(Equal(publicKey))
-		g.Expect(keySet.Keys[0].Algorithm).To(Equal("EdDSA"))
+		g.Expect(keySet.Keys[0].Algorithm).To(Equal("ML-DSA-87"))
 		g.Expect(keySet.Keys[0].Use).To(Equal("sig"))
 	})
 
@@ -94,18 +96,18 @@ func TestEdKeySet_AddPublicKey(t *testing.T) {
 
 		err := keySet.AddPublicKey(publicKey, "key1")
 		g.Expect(err).To(HaveOccurred())
-		g.Expect(err.Error()).To(ContainSubstring("cannot add public key to EdKeySet with issuer set"))
+		g.Expect(err.Error()).To(ContainSubstring("cannot add public key to SigningKeySet with issuer set"))
 	})
 }
 
-func TestEdKeySet_AddPrivateKey(t *testing.T) {
+func TestSigningKeySet_AddPrivateKey(t *testing.T) {
 	g := NewWithT(t)
 
 	// Generate test keys
-	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	g.Expect(err).ToNot(HaveOccurred())
 
-	_, privateKey2, err := ed25519.GenerateKey(rand.Reader)
+	privateKey2, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	g.Expect(err).ToNot(HaveOccurred())
 
 	t.Run("successfully adds private key", func(t *testing.T) {
@@ -117,7 +119,7 @@ func TestEdKeySet_AddPrivateKey(t *testing.T) {
 		g.Expect(keySet.Keys).To(HaveLen(1))
 		g.Expect(keySet.Keys[0].KeyID).To(Equal("key1"))
 		g.Expect(keySet.Keys[0].Key).To(Equal(privateKey))
-		g.Expect(keySet.Keys[0].Algorithm).To(Equal("EdDSA"))
+		g.Expect(keySet.Keys[0].Algorithm).To(Equal("ML-DSA-87"))
 		g.Expect(keySet.Keys[0].Use).To(Equal("sig"))
 	})
 
@@ -139,14 +141,14 @@ func TestEdKeySet_AddPrivateKey(t *testing.T) {
 
 		err = keySet.AddPrivateKey(privateKey2, "key2")
 		g.Expect(err).To(HaveOccurred())
-		g.Expect(err.Error()).To(ContainSubstring("EdKeySet already contains a private key"))
+		g.Expect(err.Error()).To(ContainSubstring("SigningKeySet already contains a private key"))
 	})
 }
 
-func TestEdKeySet_ToJSON(t *testing.T) {
+func TestSigningKeySet_ToJSON(t *testing.T) {
 	g := NewWithT(t)
 
-	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
+	publicKey, err := newTestPublicKey()
 	g.Expect(err).ToNot(HaveOccurred())
 
 	keySet := NewPublicKeySet()
@@ -160,12 +162,13 @@ func TestEdKeySet_ToJSON(t *testing.T) {
 	g.Expect(string(jsonData)).To(ContainSubstring("\"key1\""))
 }
 
-func TestEdKeySet_WriteFile(t *testing.T) {
+func TestSigningKeySet_WriteFile(t *testing.T) {
 	g := NewWithT(t)
 	tempDir := t.TempDir()
 
-	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	g.Expect(err).ToNot(HaveOccurred())
+	publicKey := privateKey.PublicKey()
 
 	t.Run("writes public key set to file", func(t *testing.T) {
 		g := NewWithT(t)
@@ -232,10 +235,10 @@ func TestEdKeySet_WriteFile(t *testing.T) {
 
 	t.Run("appends new keys to existing public key file", func(t *testing.T) {
 		g := NewWithT(t)
-		publicKey1, _, err := ed25519.GenerateKey(rand.Reader)
+		publicKey1, err := newTestPublicKey()
 		g.Expect(err).ToNot(HaveOccurred())
 
-		publicKey2, _, err := ed25519.GenerateKey(rand.Reader)
+		publicKey2, err := newTestPublicKey()
 		g.Expect(err).ToNot(HaveOccurred())
 
 		// Create initial key set and write to file
@@ -256,7 +259,7 @@ func TestEdKeySet_WriteFile(t *testing.T) {
 		g.Expect(err).ToNot(HaveOccurred())
 
 		// Read the file and verify both keys are present
-		finalKeySet, err := EdKeySetFromFile(filePath)
+		finalKeySet, err := SigningKeySetFromFile(filePath)
 		g.Expect(err).ToNot(HaveOccurred())
 		g.Expect(finalKeySet.Keys).To(HaveLen(2))
 
@@ -267,10 +270,10 @@ func TestEdKeySet_WriteFile(t *testing.T) {
 
 	t.Run("fails when appending duplicate key ID", func(t *testing.T) {
 		g := NewWithT(t)
-		publicKey1, _, err := ed25519.GenerateKey(rand.Reader)
+		publicKey1, err := newTestPublicKey()
 		g.Expect(err).ToNot(HaveOccurred())
 
-		publicKey2, _, err := ed25519.GenerateKey(rand.Reader)
+		publicKey2, err := newTestPublicKey()
 		g.Expect(err).ToNot(HaveOccurred())
 
 		// Create initial key set and write to file
@@ -295,7 +298,7 @@ func TestEdKeySet_WriteFile(t *testing.T) {
 
 	t.Run("handles corrupted existing file gracefully", func(t *testing.T) {
 		g := NewWithT(t)
-		publicKey, _, err := ed25519.GenerateKey(rand.Reader)
+		publicKey, err := newTestPublicKey()
 		g.Expect(err).ToNot(HaveOccurred())
 
 		// Create a corrupted JSON file
@@ -314,10 +317,10 @@ func TestEdKeySet_WriteFile(t *testing.T) {
 	})
 }
 
-func TestEdKeySetFromJSON(t *testing.T) {
+func TestSigningKeySetFromJSON(t *testing.T) {
 	g := NewWithT(t)
 
-	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
+	publicKey, err := newTestPublicKey()
 	g.Expect(err).ToNot(HaveOccurred())
 
 	// Create a valid key set and convert to JSON
@@ -330,7 +333,7 @@ func TestEdKeySetFromJSON(t *testing.T) {
 
 	t.Run("successfully parses valid JSON", func(t *testing.T) {
 		g := NewWithT(t)
-		keySet, err := EdKeySetFromJSON(jsonData)
+		keySet, err := SigningKeySetFromJSON(jsonData)
 		g.Expect(err).ToNot(HaveOccurred())
 		g.Expect(keySet.Keys).To(HaveLen(1))
 		g.Expect(keySet.Keys[0].KeyID).To(Equal("key1"))
@@ -338,39 +341,40 @@ func TestEdKeySetFromJSON(t *testing.T) {
 
 	t.Run("fails on invalid JSON", func(t *testing.T) {
 		g := NewWithT(t)
-		_, err := EdKeySetFromJSON([]byte("invalid json"))
+		_, err := SigningKeySetFromJSON([]byte("invalid json"))
 		g.Expect(err).To(HaveOccurred())
-		g.Expect(err.Error()).To(ContainSubstring("failed to unmarshal EdKeySet"))
+		g.Expect(err.Error()).To(ContainSubstring("failed to unmarshal SigningKeySet"))
 	})
 
 	t.Run("fails on empty keys", func(t *testing.T) {
 		g := NewWithT(t)
 		emptyJSON := []byte(`{"keys": []}`)
-		_, err := EdKeySetFromJSON(emptyJSON)
+		_, err := SigningKeySetFromJSON(emptyJSON)
 		g.Expect(err).To(HaveOccurred())
 		g.Expect(errors.Is(err, ErrKeySetEmpty)).To(BeTrue())
 	})
 
 	t.Run("fails on private key set with multiple keys", func(t *testing.T) {
 		g := NewWithT(t)
-		pub1, _, err := ed25519.GenerateKey(rand.Reader)
+		pub1, err := newTestPublicKey()
 		g.Expect(err).ToNot(HaveOccurred())
-		pub2, _, err := ed25519.GenerateKey(rand.Reader)
+		pub2, err := newTestPublicKey()
 		g.Expect(err).ToNot(HaveOccurred())
-		x1 := base64.RawURLEncoding.EncodeToString(pub1)
-		x2 := base64.RawURLEncoding.EncodeToString(pub2)
-		multiKeyJSON := fmt.Appendf(nil, `{"issuer": "test", "keys": [{"kty": "OKP", "crv": "Ed25519", "x": %q, "kid": "key1"}, {"kty": "OKP", "crv": "Ed25519", "x": %q, "kid": "key2"}]}`, x1, x2)
-		_, err = EdKeySetFromJSON(multiKeyJSON)
+		multiKeyJSON := marshalTestKeySet(t, "test",
+			testJWK(pub1, "key1", "ML-DSA-87"),
+			testJWK(pub2, "key2", "ML-DSA-87"),
+		)
+		_, err = SigningKeySetFromJSON(multiKeyJSON)
 		g.Expect(err).To(HaveOccurred())
 		g.Expect(err.Error()).To(ContainSubstring("cannot contain multiple keys"))
 	})
 }
 
-func TestEdKeySetFromFile(t *testing.T) {
+func TestSigningKeySetFromFile(t *testing.T) {
 	g := NewWithT(t)
 	tempDir := t.TempDir()
 
-	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
+	publicKey, err := newTestPublicKey()
 	g.Expect(err).ToNot(HaveOccurred())
 
 	t.Run("successfully reads from file", func(t *testing.T) {
@@ -385,7 +389,7 @@ func TestEdKeySetFromFile(t *testing.T) {
 		g.Expect(err).ToNot(HaveOccurred())
 
 		// Read it back
-		keySet, err := EdKeySetFromFile(filePath)
+		keySet, err := SigningKeySetFromFile(filePath)
 		g.Expect(err).ToNot(HaveOccurred())
 		g.Expect(keySet.Keys).To(HaveLen(1))
 		g.Expect(keySet.Keys[0].KeyID).To(Equal("key1"))
@@ -393,19 +397,19 @@ func TestEdKeySetFromFile(t *testing.T) {
 
 	t.Run("fails on non-existent file", func(t *testing.T) {
 		g := NewWithT(t)
-		_, err := EdKeySetFromFile(filepath.Join(tempDir, "nonexistent.json"))
+		_, err := SigningKeySetFromFile(filepath.Join(tempDir, "nonexistent.json"))
 		g.Expect(err).To(HaveOccurred())
 		g.Expect(err.Error()).To(ContainSubstring("failed to read"))
 	})
 }
 
-func TestEdPublicKeyFromSet(t *testing.T) {
+func TestPublicKeyFromSet(t *testing.T) {
 	g := NewWithT(t)
 
-	publicKey1, _, err := ed25519.GenerateKey(rand.Reader)
+	publicKey1, err := newTestPublicKey()
 	g.Expect(err).ToNot(HaveOccurred())
 
-	publicKey2, _, err := ed25519.GenerateKey(rand.Reader)
+	publicKey2, err := newTestPublicKey()
 	g.Expect(err).ToNot(HaveOccurred())
 
 	// Create a key set with multiple keys
@@ -420,30 +424,30 @@ func TestEdPublicKeyFromSet(t *testing.T) {
 
 	t.Run("successfully extracts existing public key", func(t *testing.T) {
 		g := NewWithT(t)
-		edKey, err := EdPublicKeyFromSet(jsonData, "key1")
+		sigKey, err := PublicKeyFromSet(jsonData, "key1")
 		g.Expect(err).ToNot(HaveOccurred())
-		g.Expect(edKey.KeyID).To(Equal("key1"))
-		g.Expect(edKey.Key).To(Equal(publicKey1))
+		g.Expect(sigKey.KeyID).To(Equal("key1"))
+		g.Expect(sigKey.Key.Equal(publicKey1)).To(BeTrue())
 	})
 
 	t.Run("fails on non-existent key ID", func(t *testing.T) {
 		g := NewWithT(t)
-		_, err := EdPublicKeyFromSet(jsonData, "nonexistent")
+		_, err := PublicKeyFromSet(jsonData, "nonexistent")
 		g.Expect(err).To(HaveOccurred())
 		g.Expect(errors.Is(err, ErrKeyNotFound)).To(BeTrue())
 	})
 
 	t.Run("fails on invalid JSON", func(t *testing.T) {
 		g := NewWithT(t)
-		_, err := EdPublicKeyFromSet([]byte("invalid"), "key1")
+		_, err := PublicKeyFromSet([]byte("invalid"), "key1")
 		g.Expect(err).To(HaveOccurred())
 	})
 }
 
-func TestEdPrivateKeyFromSet(t *testing.T) {
+func TestPrivateKeyFromSet(t *testing.T) {
 	g := NewWithT(t)
 
-	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	g.Expect(err).ToNot(HaveOccurred())
 
 	// Create a private key set
@@ -456,23 +460,197 @@ func TestEdPrivateKeyFromSet(t *testing.T) {
 
 	t.Run("successfully extracts private key", func(t *testing.T) {
 		g := NewWithT(t)
-		edKey, err := EdPrivateKeyFromSet(jsonData)
+		sigKey, err := PrivateKeyFromSet(jsonData)
 		g.Expect(err).ToNot(HaveOccurred())
-		g.Expect(edKey.KeyID).To(Equal("key1"))
-		g.Expect(edKey.Key).To(Equal(privateKey))
-		g.Expect(edKey.Issuer).To(Equal("test-issuer"))
+		g.Expect(sigKey.KeyID).To(Equal("key1"))
+		g.Expect(sigKey.Key.Equal(privateKey)).To(BeTrue())
+		g.Expect(sigKey.Issuer).To(Equal("test-issuer"))
 	})
 
 	t.Run("fails on invalid JSON", func(t *testing.T) {
 		g := NewWithT(t)
-		_, err := EdPrivateKeyFromSet([]byte("invalid"))
+		_, err := PrivateKeyFromSet([]byte("invalid"))
 		g.Expect(err).To(HaveOccurred())
 	})
 
 	t.Run("fails on empty key set", func(t *testing.T) {
 		g := NewWithT(t)
 		emptyJSON := []byte(`{"keys": []}`)
-		_, err := EdPrivateKeyFromSet(emptyJSON)
+		_, err := PrivateKeyFromSet(emptyJSON)
 		g.Expect(err).To(HaveOccurred())
+	})
+}
+
+func TestSigningKeySet_AddKey_RejectsOtherParameterSets(t *testing.T) {
+	for _, params := range []mldsa.Parameters{mldsa.MLDSA44(), mldsa.MLDSA65()} {
+		t.Run(params.String(), func(t *testing.T) {
+			g := NewWithT(t)
+			privateKey, err := mldsa.GenerateKey(params)
+			g.Expect(err).ToNot(HaveOccurred())
+
+			err = NewPublicKeySet().AddPublicKey(privateKey.PublicKey(), "key1")
+			g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+
+			err = NewPrivateKeySet("test-issuer").AddPrivateKey(privateKey, "key1")
+			g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+		})
+	}
+
+	t.Run("nil keys", func(t *testing.T) {
+		g := NewWithT(t)
+		err := NewPublicKeySet().AddPublicKey(nil, "key1")
+		g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+
+		err = NewPrivateKeySet("test-issuer").AddPrivateKey(nil, "key1")
+		g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+	})
+}
+
+func TestSigningKeySet_PrivateKeySeedForm(t *testing.T) {
+	g := NewWithT(t)
+
+	_, privateKeySet, err := NewSigningKeySet("test-issuer")
+	g.Expect(err).ToNot(HaveOccurred())
+
+	filePath := filepath.Join(t.TempDir(), "private.jwks")
+	g.Expect(privateKeySet.WriteFile(filePath)).To(Succeed())
+
+	info, err := os.Stat(filePath)
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(info.Mode().Perm()).To(Equal(os.FileMode(0600)))
+
+	data, err := os.ReadFile(filePath)
+	g.Expect(err).ToNot(HaveOccurred())
+
+	var raw struct {
+		Keys []struct {
+			Kty  string `json:"kty"`
+			Alg  string `json:"alg"`
+			Pub  string `json:"pub"`
+			Priv string `json:"priv"`
+		} `json:"keys"`
+	}
+	g.Expect(json.Unmarshal(data, &raw)).To(Succeed())
+	g.Expect(raw.Keys).To(HaveLen(1))
+	g.Expect(raw.Keys[0].Kty).To(Equal("AKP"))
+	g.Expect(raw.Keys[0].Alg).To(Equal("ML-DSA-87"))
+
+	seed, err := base64.RawURLEncoding.DecodeString(raw.Keys[0].Priv)
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(seed).To(HaveLen(mldsa.PrivateKeySize))
+
+	pub, err := base64.RawURLEncoding.DecodeString(raw.Keys[0].Pub)
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(pub).To(HaveLen(mldsa.MLDSA87().PublicKeySize()))
+
+	pk, err := PrivateKeyFromSet(data)
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(pk.Key.Bytes()).To(Equal(seed))
+}
+
+func TestSigningKeySetFromJSON_Rejections(t *testing.T) {
+	edPublicKey, edPrivateKey, err := ed25519.GenerateKey(rand.Reader)
+	NewWithT(t).Expect(err).ToNot(HaveOccurred())
+
+	mldsa87Key, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	NewWithT(t).Expect(err).ToNot(HaveOccurred())
+
+	t.Run("rejects Ed25519 public key set", func(t *testing.T) {
+		g := NewWithT(t)
+		data := marshalTestKeySet(t, "", testJWK(edPublicKey, "key1", "EdDSA"))
+
+		_, err := SigningKeySetFromJSON(data)
+		g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+
+		_, err = PublicKeyFromSet(data, "key1")
+		g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+	})
+
+	t.Run("rejects Ed25519 private key set", func(t *testing.T) {
+		g := NewWithT(t)
+		data := marshalTestKeySet(t, "test-issuer", testJWK(edPrivateKey, "key1", "EdDSA"))
+
+		_, err := SigningKeySetFromJSON(data)
+		g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+
+		_, err = PrivateKeyFromSet(data)
+		g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+	})
+
+	t.Run("rejects Ed25519 key labeled ML-DSA-87", func(t *testing.T) {
+		g := NewWithT(t)
+		data := marshalTestKeySet(t, "", testJWK(edPublicKey, "key1", "EdDSA"))
+		data = []byte(strings.Replace(string(data), `"EdDSA"`, `"ML-DSA-87"`, 1))
+
+		_, err := SigningKeySetFromJSON(data)
+		g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+	})
+
+	for _, params := range []mldsa.Parameters{mldsa.MLDSA44(), mldsa.MLDSA65()} {
+		t.Run("rejects "+params.String()+" keys", func(t *testing.T) {
+			g := NewWithT(t)
+			privateKey, err := mldsa.GenerateKey(params)
+			g.Expect(err).ToNot(HaveOccurred())
+
+			publicData := marshalTestKeySet(t, "", testJWK(privateKey.PublicKey(), "key1", params.String()))
+			_, err = SigningKeySetFromJSON(publicData)
+			g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+
+			privateData := marshalTestKeySet(t, "test-issuer", testJWK(privateKey, "key1", params.String()))
+			_, err = PrivateKeyFromSet(privateData)
+			g.Expect(errors.Is(err, ErrKeyAlgNotMLDSA)).To(BeTrue())
+		})
+	}
+
+	t.Run("rejects JWK alg that does not match the key parameter set", func(t *testing.T) {
+		g := NewWithT(t)
+		privateKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+		g.Expect(err).ToNot(HaveOccurred())
+
+		data := marshalTestKeySet(t, "", testJWK(privateKey.PublicKey(), "key1", "ML-DSA-65"))
+		data = []byte(strings.ReplaceAll(string(data), `"ML-DSA-65"`, `"ML-DSA-87"`))
+
+		_, err = SigningKeySetFromJSON(data)
+		g.Expect(err).To(MatchError(ContainSubstring("failed to unmarshal SigningKeySet")))
+	})
+
+	t.Run("rejects duplicate key IDs", func(t *testing.T) {
+		g := NewWithT(t)
+		otherKey, err := newTestPublicKey()
+		g.Expect(err).ToNot(HaveOccurred())
+
+		data := marshalTestKeySet(t, "",
+			testJWK(mldsa87Key.PublicKey(), "key1", "ML-DSA-87"),
+			testJWK(otherKey, "key1", "ML-DSA-87"),
+		)
+
+		_, err = SigningKeySetFromJSON(data)
+		g.Expect(errors.Is(err, ErrKIDDuplicate)).To(BeTrue())
+	})
+
+	t.Run("rejects key with encryption use", func(t *testing.T) {
+		g := NewWithT(t)
+		jwk := testJWK(mldsa87Key.PublicKey(), "key1", "ML-DSA-87")
+		jwk.Use = UseTypeEnc
+		data := marshalTestKeySet(t, "", jwk)
+
+		_, err := SigningKeySetFromJSON(data)
+		g.Expect(errors.Is(err, ErrKeyUseNotSig)).To(BeTrue())
+	})
+
+	t.Run("rejects private key in public key lookup", func(t *testing.T) {
+		g := NewWithT(t)
+		data := marshalTestKeySet(t, "test-issuer", testJWK(mldsa87Key, "key1", "ML-DSA-87"))
+
+		_, err := PublicKeyFromSet(data, "key1")
+		g.Expect(errors.Is(err, ErrKeyNotPublic)).To(BeTrue())
+	})
+
+	t.Run("rejects public key in private key lookup", func(t *testing.T) {
+		g := NewWithT(t)
+		data := marshalTestKeySet(t, "", testJWK(mldsa87Key.PublicKey(), "key1", "ML-DSA-87"))
+
+		_, err := PrivateKeyFromSet(data)
+		g.Expect(errors.Is(err, ErrKeyNotPrivate)).To(BeTrue())
 	})
 }

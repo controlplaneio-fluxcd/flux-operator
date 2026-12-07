@@ -88,8 +88,8 @@ func (m *ArtifactsAttestation) ToJSON() ([]byte, error) {
 	return data, nil
 }
 
-// Sign generates a signed JWT token for the given digests using the provided private key.
-func (m *ArtifactsAttestation) Sign(privateKey *EdPrivateKey, digests []string) (string, error) {
+// Sign generates a signed JWT token for the given digests using the provided ML-DSA-87 private key.
+func (m *ArtifactsAttestation) Sign(privateKey *SigningPrivateKey, digests []string) (string, error) {
 	if privateKey == nil {
 		return "", ErrPrivateKeyRequired
 	}

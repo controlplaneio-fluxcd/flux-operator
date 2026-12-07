@@ -65,8 +65,8 @@ var ErrEncryptPayload = errors.New("failed to encrypt payload")
 // ErrKeyAlgNotECDH is returned when a JWK's algorithm is not ECDH-ES+A128KW.
 var ErrKeyAlgNotECDH = errors.New("key algorithm must be 'ECDH-ES+A128KW'")
 
-// ErrKeyAlgNotEdDA is returned when a JWK's algorithm is not EdDSA.
-var ErrKeyAlgNotEdDA = errors.New("key algorithm must be 'EdDSA'")
+// ErrKeyAlgNotMLDSA is returned when a JWK's algorithm or key material is not ML-DSA-87.
+var ErrKeyAlgNotMLDSA = errors.New("key algorithm must be 'ML-DSA-87'")
 
 // ErrKeyInvalid is returned when a JWK is not valid.
 var ErrKeyInvalid = errors.New("key is not valid")
@@ -88,6 +88,12 @@ var ErrKeyUseNotEnc = errors.New("key use must be 'enc'")
 
 // ErrKeyUseNotSig is returned when a JWK's use is not "sig".
 var ErrKeyUseNotSig = errors.New("key use must be 'sig'")
+
+// ErrKIDDuplicate is returned when a JWK set contains more than one key with the same key ID.
+var ErrKIDDuplicate = errors.New("duplicate key ID in set")
+
+// ErrKIDMismatch is returned when the token key ID does not match the public key ID.
+var ErrKIDMismatch = errors.New("key ID in token header does not match the public key ID")
 
 // ErrKIDMissing is returned when a JWK does not contain a key ID.
 var ErrKIDMissing = errors.New("key must have an ID")
@@ -115,9 +121,6 @@ var ErrPrivateKeyRequired = errors.New("private key is required")
 
 // ErrPublicKeyRequired is returned when a public key is required but not provided.
 var ErrPublicKeyRequired = errors.New("public key is required")
-
-// ErrSigNotFound is returned when no signatures are found in the token.
-var ErrSigNotFound = errors.New("no signatures found in JWT token")
 
 // ErrInvalidUUID is returned when a string is not a valid UUID v6.
 var ErrInvalidUUID = errors.New("invalid UUID v6")

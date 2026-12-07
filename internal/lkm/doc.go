@@ -6,7 +6,7 @@
 //
 // The lkm package is built on industry-standard cryptographic primitives:
 //
-//   - Ed25519 digital signatures compliant with FIPS 186-5
+//   - ML-DSA-87 post-quantum digital signatures compliant with FIPS 204 (JOSE RFC 9964)
 //   - ECDH-ES key agreement for secure key exchange
 //   - SHA-256 hashing for secure data integrity checks
 //   - JSON Web Key (JWK) format for interoperable key management
@@ -17,7 +17,7 @@
 // The package supports creating and managing software licenses with the
 // following features:
 //
-//   - EdDSA-based license signing and verification using Ed25519 keys
+//   - ML-DSA-87 license signing and verification
 //   - JWT-based license keys with standard header and payload structure
 //   - Time-based license expiration with customizable validity periods
 //   - Capability-based access control for fine-grained feature management

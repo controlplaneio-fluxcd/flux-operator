@@ -63,22 +63,14 @@ func distroVerifyManifestsCmdRun(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Extract the public key ID from the JWT header
-	kid, err := lkm.GetKeyIDFromToken(jwtData)
-	if err != nil {
-		return lkm.InvalidAttestationError(err)
-	}
-
-	// Load the JWKS and find the matching key
 	jwksData, err := loadKeySet(ctx, distroVerifyManifestsArgs.publicKeySetPath, distroSigPublicKeySetEnvVar)
 	if err != nil {
 		return err
 	}
 
-	// Extract the public key for the specific key ID
-	pk, err := lkm.EdPublicKeyFromSet(jwksData, kid)
+	pk, err := lkm.PublicKeyForToken(jwtData, jwksData)
 	if err != nil {
-		return err
+		return lkm.InvalidAttestationError(err)
 	}
 
 	// Exclude the signature file from the directory hash

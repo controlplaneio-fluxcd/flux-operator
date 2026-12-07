@@ -32,7 +32,7 @@ func TestFetch(t *testing.T) {
 	t.Run("applies multiple options", func(t *testing.T) {
 		g := NewWithT(t)
 		customUserAgent := "multi-option-agent/3.0"
-		expectedData := []byte(`{"keys":[{"use":"sig","kty": "OKP","crv": "Ed25519","alg": "EdDSA"}]}`)
+		expectedData := []byte(`{"keys":[{"use":"sig","kty": "AKP","alg": "ML-DSA-87"}]}`)
 
 		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			g.Expect(r.Header.Get("Accept")).To(Equal("application/json, application/jwks"))

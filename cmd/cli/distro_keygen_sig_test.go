@@ -4,7 +4,12 @@
 package main
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/adler32"
 	"os"
 	"path/filepath"
 	"strings"
@@ -149,14 +154,14 @@ func TestDistroKeygenSigCmd(t *testing.T) {
 			privateData, err := os.ReadFile(privateKeyFile)
 			g.Expect(err).ToNot(HaveOccurred())
 
-			var privateKeySet lkm.EdKeySet
+			var privateKeySet lkm.SigningKeySet
 			err = json.Unmarshal(privateData, &privateKeySet)
 			g.Expect(err).ToNot(HaveOccurred())
 
 			expectedIssuer := tt.args[3]
 			g.Expect(privateKeySet.Issuer).To(Equal(expectedIssuer))
 			g.Expect(privateKeySet.Keys).To(HaveLen(1))
-			g.Expect(privateKeySet.Keys[0].Algorithm).To(Equal(string(jose.EdDSA)))
+			g.Expect(privateKeySet.Keys[0].Algorithm).To(Equal(string(jose.MLDSA87)))
 			g.Expect(privateKeySet.Keys[0].Use).To(Equal("sig"))
 			g.Expect(privateKeySet.Keys[0].KeyID).ToNot(BeEmpty())
 
@@ -169,11 +174,10 @@ func TestDistroKeygenSigCmd(t *testing.T) {
 			g.Expect(err).ToNot(HaveOccurred())
 
 			g.Expect(publicKeySet.Keys).To(HaveLen(1))
-			g.Expect(publicKeySet.Keys[0].Algorithm).To(Equal(string(jose.EdDSA)))
+			g.Expect(publicKeySet.Keys[0].Algorithm).To(Equal(string(jose.MLDSA87)))
 			g.Expect(publicKeySet.Keys[0].Use).To(Equal("sig"))
 			g.Expect(publicKeySet.Keys[0].KeyID).To(Equal(privateKeySet.Keys[0].KeyID))
 
-			// Validate that private and public keys are a valid Ed25519 key pair
 			g.Expect(privateKeySet.Keys[0].Valid()).To(BeTrue())
 			g.Expect(privateKeySet.Keys[0].IsPublic()).ToNot(BeTrue())
 			g.Expect(publicKeySet.Keys[0].Valid()).To(BeTrue())
@@ -203,7 +207,7 @@ func TestDistroKeygenSigUniqueKeyIDs(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join(tempDir1, file.Name()))
 			g.Expect(err).ToNot(HaveOccurred())
 
-			var keySet lkm.EdKeySet
+			var keySet lkm.SigningKeySet
 			err = json.Unmarshal(data, &keySet)
 			g.Expect(err).ToNot(HaveOccurred())
 
@@ -228,7 +232,7 @@ func TestDistroKeygenSigUniqueKeyIDs(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join(tempDir2, file.Name()))
 			g.Expect(err).ToNot(HaveOccurred())
 
-			var keySet lkm.EdKeySet
+			var keySet lkm.SigningKeySet
 			err = json.Unmarshal(data, &keySet)
 			g.Expect(err).ToNot(HaveOccurred())
 
@@ -240,6 +244,56 @@ func TestDistroKeygenSigUniqueKeyIDs(t *testing.T) {
 
 	// Key IDs should be different for different issuers
 	g.Expect(keyID1).ToNot(Equal(keyID2))
+}
+
+func TestDistroKeygenSigExistingEd25519PublicKeySet(t *testing.T) {
+	g := NewWithT(t)
+	tempDir := t.TempDir()
+	issuer := "ed.issuer"
+	issuerID := fmt.Sprintf("%08x", adler32.Checksum([]byte(issuer)))
+
+	edPublicKey, _, err := ed25519.GenerateKey(rand.Reader)
+	g.Expect(err).ToNot(HaveOccurred())
+	edPublicData, err := json.Marshal(lkm.SigningKeySet{Keys: []jose.JSONWebKey{
+		{Key: edPublicKey, KeyID: "ed25519-key", Algorithm: string(jose.EdDSA), Use: "sig"},
+	}})
+	g.Expect(err).ToNot(HaveOccurred())
+	publicKeyFile := filepath.Join(tempDir, issuerID+"-sig-public.jwks")
+	g.Expect(os.WriteFile(publicKeyFile, edPublicData, 0644)).To(Succeed())
+
+	_, err = executeCommand([]string{"distro", "keygen", "sig", issuer, "--output-dir", tempDir})
+	g.Expect(err).To(HaveOccurred())
+	g.Expect(errors.Is(err, lkm.ErrKeyAlgNotMLDSA)).To(BeTrue())
+
+	g.Expect(filepath.Join(tempDir, issuerID+"-sig-private.jwks")).ToNot(BeAnExistingFile())
+	data, err := os.ReadFile(publicKeyFile)
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(data).To(Equal(edPublicData))
+}
+
+func TestDistroKeygenSigExistingPrivateKeySet(t *testing.T) {
+	g := NewWithT(t)
+	tempDir := t.TempDir()
+	args := []string{"distro", "keygen", "sig", "rerun.issuer", "--output-dir", tempDir}
+
+	_, err := executeCommand(args)
+	g.Expect(err).ToNot(HaveOccurred())
+	privateKeyFile, publicKeyFile, err := findKeyFiles(tempDir)
+	g.Expect(err).ToNot(HaveOccurred())
+	privateData, err := os.ReadFile(privateKeyFile)
+	g.Expect(err).ToNot(HaveOccurred())
+
+	_, err = executeCommand(args)
+	g.Expect(err).To(HaveOccurred())
+	g.Expect(err.Error()).To(ContainSubstring("already exists"))
+
+	publicKeySet, err := lkm.SigningKeySetFromFile(publicKeyFile)
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(publicKeySet.Keys).To(HaveLen(1))
+
+	data, err := os.ReadFile(privateKeyFile)
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(data).To(Equal(privateData))
 }
 
 // Helper function to find key files in a directory

@@ -16,7 +16,7 @@ import (
 
 var distroKeygenSigCmd = &cobra.Command{
 	Use:   "sig [ISSUER]",
-	Short: "Generate EdDSA key pair in JWKS format for signing and verification",
+	Short: "Generate ML-DSA-87 key pair in JWKS format for signing and verification",
 	Example: `  # Generate key pair in the current directory
   flux-operator distro keygen sig https://fluxcd.control-plane.io
 `,
@@ -52,6 +52,15 @@ func distroKeygenSigCmdRun(cmd *cobra.Command, args []string) error {
 
 	privateKeySetPath := path.Join(distroKeygenSigArgs.outputDir, fmt.Sprintf("%s-sig-private.jwks", issuerID))
 	publicKeyKeySetPath := path.Join(distroKeygenSigArgs.outputDir, fmt.Sprintf("%s-sig-public.jwks", issuerID))
+
+	if _, err := os.Stat(privateKeySetPath); !os.IsNotExist(err) {
+		return fmt.Errorf("file %s already exists, refusing to overwrite", privateKeySetPath)
+	}
+	if _, err := os.Stat(publicKeyKeySetPath); !os.IsNotExist(err) {
+		if _, err := lkm.SigningKeySetFromFile(publicKeyKeySetPath); err != nil {
+			return fmt.Errorf("failed to read existing public key set: %w", err)
+		}
+	}
 
 	publicKeyKeySet, privateKeySet, err := lkm.NewSigningKeySet(issuer)
 	if err != nil {
