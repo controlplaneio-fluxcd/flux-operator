@@ -44,7 +44,9 @@ The command performs the following steps:
 
 Authentication for the destination registry uses the local Docker config file.
 The source registry (ghcr.io) can be authenticated with --pull-token or
---pull-token-stdin, otherwise the Docker config is used as well.`,
+--pull-token-stdin, otherwise the Docker config is used as well. Enterprise
+variant images are pulled from cpar.dev by default; use --enterprise-registry=ghcr
+to pull them from ghcr.io instead.`,
 	Example: `  # Mirror the latest Flux 2.x distribution to a private registry
   flux-operator distro mirror registry.example.com/flux
 
@@ -61,6 +63,11 @@ The source registry (ghcr.io) can be authenticated with --pull-token or
     --variant enterprise-distroless \
     --verify \
     --pull-token-stdin
+
+  # Pull the enterprise variant images from ghcr.io instead of cpar.dev
+  flux-operator distro mirror registry.example.com/flux \
+    --variant enterprise-distroless \
+    --enterprise-registry=ghcr
 
   # List the source/destination pairs without copying images
   flux-operator distro mirror registry.example.com/flux --dry-run
@@ -88,6 +95,7 @@ type distroMirrorFlags struct {
 	distributionArtifact    string
 	components              []string
 	variant                 string
+	enterpriseRegistry      string
 	includeOperatorImage    bool
 	includeOperatorCLIImage bool
 	includeOperatorChart    bool
@@ -99,15 +107,19 @@ type distroMirrorFlags struct {
 	verify                  bool
 }
 
-var distroMirrorArgs = distroMirrorFlags{
+// distroMirrorDefaultArgs are the default flag values for the distro mirror command.
+var distroMirrorDefaultArgs = distroMirrorFlags{
 	version:                 "2.x",
 	distributionArtifact:    distroMirrorManifestsArtifact,
 	variant:                 builder.UpstreamAlpine,
+	enterpriseRegistry:      distroMirrorEnterpriseRegistryCPAR,
 	includeOperatorImage:    true,
 	includeOperatorCLIImage: true,
 	includeOperatorChart:    true,
 	includeInstanceChart:    true,
 }
+
+var distroMirrorArgs = distroMirrorDefaultArgs
 
 var (
 	mirrorHead           = crane.Head
@@ -127,14 +139,39 @@ const (
 	// rootArgs.timeout (1m) is too short to pull the manifests artifact and
 	// copy every controller image, so we floor it.
 	distroMirrorMinTimeout = 10 * time.Minute
+
+	// distroMirrorEnterpriseRegistryCPAR is the default registry serving the
+	// enterprise variant images from ControlPlane's in-house registry.
+	distroMirrorEnterpriseRegistryCPAR = "cpar"
+	// distroMirrorEnterpriseRegistryGHCR serves the enterprise variant images
+	// from GitHub Container Registry.
+	distroMirrorEnterpriseRegistryGHCR = "ghcr"
 )
 
-// distroMirrorVariantRegistry maps a distribution variant to its source registry.
-var distroMirrorVariantRegistry = map[string]string{
-	builder.UpstreamAlpine:           "ghcr.io/fluxcd",
-	builder.EnterpriseAlpine:         "ghcr.io/controlplaneio-fluxcd/alpine",
-	builder.EnterpriseDistroless:     "ghcr.io/controlplaneio-fluxcd/distroless",
-	builder.EnterpriseDistrolessFIPS: "ghcr.io/controlplaneio-fluxcd/distroless-fips",
+// distroMirrorEnterpriseRegistryPrefixes maps an enterprise registry choice to
+// the base repository prefix used for the enterprise variant images.
+var distroMirrorEnterpriseRegistryPrefixes = map[string]string{
+	distroMirrorEnterpriseRegistryCPAR: "cpar.dev/fluxcd",
+	distroMirrorEnterpriseRegistryGHCR: "ghcr.io/controlplaneio-fluxcd",
+}
+
+// resolveDistroMirrorVariantRegistry maps a distribution variant to its source
+// registry, honoring the enterprise registry selection. Only the enterprise
+// variants are affected; the upstream variant always comes from ghcr.io.
+func resolveDistroMirrorVariantRegistry(enterpriseRegistry string) (map[string]string, error) {
+	enterprisePrefix, ok := distroMirrorEnterpriseRegistryPrefixes[enterpriseRegistry]
+	if !ok {
+		return nil, fmt.Errorf("unsupported enterprise registry %q, must be one of: %s",
+			enterpriseRegistry,
+			strings.Join(slices.Sorted(maps.Keys(distroMirrorEnterpriseRegistryPrefixes)), ", "))
+	}
+
+	return map[string]string{
+		builder.UpstreamAlpine:           "ghcr.io/fluxcd",
+		builder.EnterpriseAlpine:         enterprisePrefix + "/alpine",
+		builder.EnterpriseDistroless:     enterprisePrefix + "/distroless",
+		builder.EnterpriseDistrolessFIPS: enterprisePrefix + "/distroless-fips",
+	}, nil
 }
 
 func init() {
@@ -146,6 +183,8 @@ func init() {
 		"comma-separated list of components to mirror (defaults to all controllers, plus source-watcher for Flux 2.7+)")
 	distroMirrorCmd.Flags().StringVar(&distroMirrorArgs.variant, "variant", distroMirrorArgs.variant,
 		"distribution variant: upstream-alpine, enterprise-alpine, enterprise-distroless, enterprise-distroless-fips")
+	distroMirrorCmd.Flags().StringVar(&distroMirrorArgs.enterpriseRegistry, "enterprise-registry", distroMirrorArgs.enterpriseRegistry,
+		"registry serving the enterprise variant images: cpar or ghcr")
 	distroMirrorCmd.Flags().BoolVar(&distroMirrorArgs.includeOperatorImage, "include-operator-image", distroMirrorArgs.includeOperatorImage,
 		"also mirror the Flux Operator container image")
 	distroMirrorCmd.Flags().BoolVar(&distroMirrorArgs.includeOperatorCLIImage, "include-operator-cli-image", distroMirrorArgs.includeOperatorCLIImage,
@@ -174,11 +213,16 @@ func distroMirrorCmdRun(_ *cobra.Command, args []string) error {
 		return errors.New("destination registry is required")
 	}
 
-	srcRegistry, ok := distroMirrorVariantRegistry[distroMirrorArgs.variant]
+	variantRegistry, err := resolveDistroMirrorVariantRegistry(distroMirrorArgs.enterpriseRegistry)
+	if err != nil {
+		return err
+	}
+
+	srcRegistry, ok := variantRegistry[distroMirrorArgs.variant]
 	if !ok {
 		return fmt.Errorf("unsupported variant %q, must be one of: %s",
 			distroMirrorArgs.variant,
-			strings.Join(slices.Sorted(maps.Keys(distroMirrorVariantRegistry)), ", "))
+			strings.Join(slices.Sorted(maps.Keys(variantRegistry)), ", "))
 	}
 
 	// --pull-token and --pull-token-stdin are mutually exclusive.
@@ -401,6 +445,22 @@ type mirrorResult struct {
 	reason string // human-readable reason for skip
 }
 
+// mirrorCertIdentityOwner returns the GitHub organization whose workflow
+// identity signed the image. Enterprise images are signed by the
+// controlplaneio organization regardless of the registry serving them, so
+// cpar.dev repositories (which do not carry the GitHub owner in their path)
+// and the legacy ghcr.io enterprise repositories must not be resolved with
+// agentops.DeriveGitHubOwner.
+func mirrorCertIdentityOwner(srcRepo string) string {
+	if strings.HasPrefix(srcRepo, "cpar.dev/fluxcd/") ||
+		strings.HasPrefix(srcRepo, "ghcr.io/controlplaneio-fluxcd/alpine/") ||
+		strings.HasPrefix(srcRepo, "ghcr.io/controlplaneio-fluxcd/distroless/") ||
+		strings.HasPrefix(srcRepo, "ghcr.io/controlplaneio-fluxcd/distroless-fips/") {
+		return "controlplaneio"
+	}
+	return agentops.DeriveGitHubOwner(srcRepo)
+}
+
 // verifyMirrorJobs resolves any missing source digest, verifies every job by
 // digest, and returns jobs carrying the exact digest that passed verification.
 func verifyMirrorJobs(ctx context.Context, jobs []mirrorJob, keychain authn.Keychain, craneOpts []crane.Option) ([]mirrorJob, error) {
@@ -416,7 +476,7 @@ func verifyMirrorJobs(ctx context.Context, jobs []mirrorJob, keychain authn.Keyc
 		}
 
 		pinnedRef := j.srcByDigest()
-		certIdentityRegexp := fmt.Sprintf(`^https://github\.com/%s/.*$`, agentops.DeriveGitHubOwner(j.srcRepo))
+		certIdentityRegexp := fmt.Sprintf(`^https://github\.com/%s/.*$`, mirrorCertIdentityOwner(j.srcRepo))
 		verifiedRef, err := verifyMirrorArtifact(ctx, pinnedRef,
 			certIdentityRegexp,
 			cosign.DefaultCertOIDCIssuer,

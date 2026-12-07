@@ -35,6 +35,11 @@ func TestDistroMirror_FlagValidation(t *testing.T) {
 			expectError: "unsupported variant",
 		},
 		{
+			name:        "unknown enterprise registry",
+			args:        []string{"distro", "mirror", "localhost:5050", "--enterprise-registry", "dockerhub"},
+			expectError: "unsupported enterprise registry",
+		},
+		{
 			name:        "pull-token and pull-token-stdin are mutually exclusive",
 			args:        []string{"distro", "mirror", "localhost:5050", "--pull-token", "abc", "--pull-token-stdin"},
 			expectError: "mutually exclusive",
@@ -54,21 +59,44 @@ func TestDistroMirror_FlagValidation(t *testing.T) {
 func TestDistroMirror_VariantRegistryMap(t *testing.T) {
 	g := NewWithT(t)
 
-	// Every advertised variant must have a source registry mapping.
-	for _, v := range []string{
+	variants := []string{
 		builder.UpstreamAlpine,
 		builder.EnterpriseAlpine,
 		builder.EnterpriseDistroless,
 		builder.EnterpriseDistrolessFIPS,
-	} {
-		_, ok := distroMirrorVariantRegistry[v]
+	}
+
+	// The command defaults to cpar and allows opting back into ghcr.
+	g.Expect(distroMirrorCmd.Flags().Lookup("enterprise-registry").DefValue).To(Equal("cpar"))
+
+	// cpar is the default enterprise registry.
+	cpar, err := resolveDistroMirrorVariantRegistry(distroMirrorEnterpriseRegistryCPAR)
+	g.Expect(err).ToNot(HaveOccurred())
+
+	// Every advertised variant must have a source registry mapping.
+	for _, v := range variants {
+		_, ok := cpar[v]
 		g.Expect(ok).To(BeTrue(), "variant %q has no source registry mapping", v)
 	}
 
-	g.Expect(distroMirrorVariantRegistry[builder.UpstreamAlpine]).To(Equal("ghcr.io/fluxcd"))
-	g.Expect(distroMirrorVariantRegistry[builder.EnterpriseAlpine]).To(Equal("ghcr.io/controlplaneio-fluxcd/alpine"))
-	g.Expect(distroMirrorVariantRegistry[builder.EnterpriseDistroless]).To(Equal("ghcr.io/controlplaneio-fluxcd/distroless"))
-	g.Expect(distroMirrorVariantRegistry[builder.EnterpriseDistrolessFIPS]).To(Equal("ghcr.io/controlplaneio-fluxcd/distroless-fips"))
+	// The upstream variant is unaffected by the enterprise registry choice.
+	g.Expect(cpar[builder.UpstreamAlpine]).To(Equal("ghcr.io/fluxcd"))
+	g.Expect(cpar[builder.EnterpriseAlpine]).To(Equal("cpar.dev/fluxcd/alpine"))
+	g.Expect(cpar[builder.EnterpriseDistroless]).To(Equal("cpar.dev/fluxcd/distroless"))
+	g.Expect(cpar[builder.EnterpriseDistrolessFIPS]).To(Equal("cpar.dev/fluxcd/distroless-fips"))
+
+	// ghcr can be opted back into for the enterprise variants.
+	ghcr, err := resolveDistroMirrorVariantRegistry(distroMirrorEnterpriseRegistryGHCR)
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(ghcr[builder.UpstreamAlpine]).To(Equal("ghcr.io/fluxcd"))
+	g.Expect(ghcr[builder.EnterpriseAlpine]).To(Equal("ghcr.io/controlplaneio-fluxcd/alpine"))
+	g.Expect(ghcr[builder.EnterpriseDistroless]).To(Equal("ghcr.io/controlplaneio-fluxcd/distroless"))
+	g.Expect(ghcr[builder.EnterpriseDistrolessFIPS]).To(Equal("ghcr.io/controlplaneio-fluxcd/distroless-fips"))
+
+	// Unknown enterprise registries are rejected.
+	_, err = resolveDistroMirrorVariantRegistry("dockerhub")
+	g.Expect(err).To(HaveOccurred())
+	g.Expect(err.Error()).To(ContainSubstring("unsupported enterprise registry"))
 }
 
 func TestDistroMirror_ResolveComponents(t *testing.T) {
@@ -240,8 +268,9 @@ func TestDistroMirror_BuildJobs(t *testing.T) {
 func TestDistroMirror_BuildJobsHandlesNestedSourceRegistry(t *testing.T) {
 	g := NewWithT(t)
 
-	// Enterprise variants live under ghcr.io/controlplaneio-fluxcd/<variant>/<component>.
-	// path.Base() must extract just the component name.
+	// Enterprise variants live under <registry-prefix>/<variant>/<component>
+	// (e.g. cpar.dev/fluxcd/distroless/source-controller). path.Base() must
+	// extract just the component name.
 	images := []builder.ComponentImage{
 		{
 			Name:       "source-controller",
@@ -398,6 +427,21 @@ func TestDistroMirror_RunJobCopiesDigestPinnedSource(t *testing.T) {
 			g.Expect(copiedDst).To(Equal(job.dst()))
 		})
 	}
+}
+
+func TestDistroMirror_CertIdentityOwner(t *testing.T) {
+	g := NewWithT(t)
+
+	g.Expect(mirrorCertIdentityOwner("ghcr.io/fluxcd/source-controller")).To(Equal("fluxcd"))
+
+	// Enterprise images are signed by the controlplaneio organization on both registries.
+	g.Expect(mirrorCertIdentityOwner("ghcr.io/controlplaneio-fluxcd/alpine/source-controller")).To(Equal("controlplaneio"))
+	g.Expect(mirrorCertIdentityOwner("ghcr.io/controlplaneio-fluxcd/distroless/source-controller")).To(Equal("controlplaneio"))
+	g.Expect(mirrorCertIdentityOwner("ghcr.io/controlplaneio-fluxcd/distroless-fips/source-controller")).To(Equal("controlplaneio"))
+	g.Expect(mirrorCertIdentityOwner("cpar.dev/fluxcd/distroless/source-controller")).To(Equal("controlplaneio"))
+
+	// Operator images are not enterprise variants and keep their signing identity.
+	g.Expect(mirrorCertIdentityOwner("ghcr.io/controlplaneio-fluxcd/flux-operator")).To(Equal("controlplaneio-fluxcd"))
 }
 
 func TestDistroMirror_VerifyJobsPinsEverySource(t *testing.T) {
