@@ -14,10 +14,14 @@ import (
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
+	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
 	"github.com/controlplaneio-fluxcd/flux-operator/internal/reporter"
 	"github.com/controlplaneio-fluxcd/flux-operator/internal/web/user"
 )
@@ -483,4 +487,252 @@ func TestGetOwnerHealthCheckEvaluators(t *testing.T) {
 		owner := &InventoryObjectItem{APIVersion: "kustomize.toolkit.fluxcd.io/v1", Kind: "Kustomization", Namespace: "flux-system", Name: "missing"}
 		g.Expect(handler.getOwnerHealthCheckEvaluators(ctx, owner)).To(BeNil())
 	})
+}
+
+func TestOwnerServiceAccount(t *testing.T) {
+	g := NewWithT(t)
+
+	owner := &unstructured.Unstructured{Object: map[string]any{
+		"spec": map[string]any{"serviceAccountName": "flux"},
+	}}
+	g.Expect(ownerServiceAccount(owner)).To(Equal("flux"))
+	g.Expect(ownerServiceAccount(&unstructured.Unstructured{Object: map[string]any{}})).To(BeEmpty())
+}
+
+func TestComputeObjectStatus_DoesNotLeakEvaluationError(t *testing.T) {
+	g := NewWithT(t)
+
+	// This is the advisory's exfiltration primitive: the CEL runtime error
+	// embeds the value it failed on. It must never reach the status message.
+	evs := newHealthCheckEvaluators(ctx, newTestOwner("kustomize.toolkit.fluxcd.io/v1", "Kustomization",
+		map[string]any{
+			"apiVersion": "v1",
+			"kind":       "Secret",
+			"current":    "timestamp(data['token']) == timestamp('2000-01-01T00:00:00Z')",
+		},
+	))
+
+	const secretValue = "c2VjcmV0LXRva2VuLXZhbHVl"
+	secret := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "v1",
+		"kind":       "Secret",
+		"metadata":   map[string]any{"name": "victim", "namespace": "kube-system"},
+		"data":       map[string]any{"token": secretValue},
+	}}
+
+	st, msg := computeObjectStatus(ctx, secret, evs)
+	g.Expect(st).To(Equal(reporter.StatusUnknown))
+	g.Expect(msg).To(Equal("Failed to compute status"))
+	g.Expect(msg).NotTo(ContainSubstring(secretValue))
+}
+
+func TestTenantDefaultServiceAccount(t *testing.T) {
+	g := NewWithT(t)
+
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "tenant-default-sa"}}
+	g.Expect(testClient.Create(ctx, ns)).To(Succeed())
+	defer testClient.Delete(ctx, ns)
+
+	handler := &Handler{kubeClient: kubeClient, namespace: ns.Name}
+
+	// Without a FluxInstance there is no tenant default service account.
+	g.Expect(handler.tenantDefaultServiceAccount(ctx)).To(BeEmpty())
+
+	newInstance := func(cluster *fluxcdv1.Cluster) *fluxcdv1.FluxInstance {
+		return &fluxcdv1.FluxInstance{
+			ObjectMeta: metav1.ObjectMeta{Name: fluxcdv1.DefaultInstanceName, Namespace: ns.Name},
+			Spec: fluxcdv1.FluxInstanceSpec{
+				Distribution: fluxcdv1.Distribution{Version: "2.x", Registry: "ghcr.io/fluxcd"},
+				Cluster:      cluster,
+			},
+		}
+	}
+
+	// Without the multitenant lockdown the controllers do not impersonate a
+	// tenant default service account.
+	instance := newInstance(&fluxcdv1.Cluster{Multitenant: false})
+	g.Expect(testClient.Create(ctx, instance)).To(Succeed())
+	g.Expect(handler.tenantDefaultServiceAccount(ctx)).To(BeEmpty())
+	g.Expect(testClient.Delete(ctx, instance)).To(Succeed())
+
+	// With the lockdown and no explicit default, the controllers use 'default'.
+	instance = newInstance(&fluxcdv1.Cluster{Multitenant: true})
+	g.Expect(testClient.Create(ctx, instance)).To(Succeed())
+	g.Expect(handler.tenantDefaultServiceAccount(ctx)).To(Equal("default"))
+	g.Expect(testClient.Delete(ctx, instance)).To(Succeed())
+
+	// An explicit tenant default service account is returned as is.
+	instance = newInstance(&fluxcdv1.Cluster{Multitenant: true, TenantDefaultServiceAccount: "tenant"})
+	g.Expect(testClient.Create(ctx, instance)).To(Succeed())
+	g.Expect(handler.tenantDefaultServiceAccount(ctx)).To(Equal("tenant"))
+	g.Expect(testClient.Delete(ctx, instance)).To(Succeed())
+}
+
+func TestOwnerHealthCheckClient(t *testing.T) {
+	g := NewWithT(t)
+
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "tenant-check-client"}}
+	g.Expect(testClient.Create(ctx, ns)).To(Succeed())
+	t.Cleanup(func() { _ = testClient.Delete(ctx, ns) })
+
+	handler := &Handler{kubeClient: kubeClient, namespace: ns.Name}
+	owner := &InventoryObjectItem{
+		APIVersion: "kustomize.toolkit.fluxcd.io/v1",
+		Kind:       "Kustomization",
+		Namespace:  ns.Name,
+		Name:       "apps",
+	}
+	noSA := &unstructured.Unstructured{Object: map[string]any{
+		"metadata": map[string]any{"name": "apps", "namespace": ns.Name},
+	}}
+
+	// The owner's service account takes precedence and is impersonated.
+	withSA := &unstructured.Unstructured{Object: map[string]any{
+		"metadata": map[string]any{"name": "apps", "namespace": ns.Name},
+		"spec":     map[string]any{"serviceAccountName": "owner-sa"},
+	}}
+	g.Expect(handler.ownerHealthCheckClient(ctx, withSA, owner)).NotTo(BeNil())
+
+	// Without an owner service account and without the multitenant lockdown
+	// there is nothing safe to impersonate, so the checks must be skipped.
+	g.Expect(handler.ownerHealthCheckClient(ctx, noSA, owner)).To(BeNil())
+
+	// In the multitenant lockdown the tenant default service account is used.
+	instance := &fluxcdv1.FluxInstance{
+		ObjectMeta: metav1.ObjectMeta{Name: fluxcdv1.DefaultInstanceName, Namespace: ns.Name},
+		Spec: fluxcdv1.FluxInstanceSpec{
+			Distribution: fluxcdv1.Distribution{Version: "2.x", Registry: "ghcr.io/fluxcd"},
+			Cluster:      &fluxcdv1.Cluster{Multitenant: true, TenantDefaultServiceAccount: "tenant"},
+		},
+	}
+	g.Expect(testClient.Create(ctx, instance)).To(Succeed())
+	t.Cleanup(func() { _ = testClient.Delete(ctx, instance) })
+	g.Expect(handler.ownerHealthCheckClient(ctx, noSA, owner)).NotTo(BeNil())
+}
+
+// setupTenantServiceAccount creates a namespace, a service account and an
+// object to be read.
+func setupTenantServiceAccount(t *testing.T, nsName, saName string) {
+	t.Helper()
+	g := NewWithT(t)
+
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: nsName}}
+	g.Expect(testClient.Create(ctx, ns)).To(Succeed())
+	t.Cleanup(func() { _ = testClient.Delete(ctx, ns) })
+
+	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: saName, Namespace: nsName}}
+	g.Expect(testClient.Create(ctx, sa)).To(Succeed())
+	t.Cleanup(func() { _ = testClient.Delete(ctx, sa) })
+
+	cm := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "target", Namespace: nsName},
+		Data:       map[string]string{"key": "value"},
+	}
+	g.Expect(testClient.Create(ctx, cm)).To(Succeed())
+	t.Cleanup(func() { _ = testClient.Delete(ctx, cm) })
+}
+
+func TestImpersonatedHealthCheckClient(t *testing.T) {
+	g := NewWithT(t)
+
+	const nsName = "tenant-checks"
+	const saName = "checks"
+	setupTenantServiceAccount(t, nsName, saName)
+
+	handler := &Handler{kubeClient: kubeClient, namespace: "flux-system"}
+	owner := &InventoryObjectItem{APIVersion: "kustomize.toolkit.fluxcd.io/v1", Kind: "Kustomization", Namespace: nsName, Name: "apps"}
+
+	checksClient := handler.impersonatedClient(ctx, nsName, saName, owner)
+	g.Expect(checksClient).NotTo(BeNil())
+
+	target := func() *unstructured.Unstructured {
+		obj := &unstructured.Unstructured{}
+		obj.SetGroupVersionKind(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"})
+		return obj
+	}
+	key := ctrlclient.ObjectKey{Namespace: nsName, Name: "target"}
+
+	// The service account has no RBAC, so the read must be forbidden. This is
+	// only the case when the request is made with the impersonated client.
+	err := checksClient.Get(ctx, key, target())
+	g.Expect(apierrors.IsForbidden(err)).To(BeTrue(), "expected Forbidden, got %v", err)
+
+	// Grant the service account read access and verify the same client can now
+	// read the object.
+	role := &rbacv1.Role{
+		ObjectMeta: metav1.ObjectMeta{Name: "checks", Namespace: nsName},
+		Rules: []rbacv1.PolicyRule{{
+			APIGroups: []string{""},
+			Resources: []string{"configmaps"},
+			Verbs:     []string{"get"},
+		}},
+	}
+	g.Expect(testClient.Create(ctx, role)).To(Succeed())
+	t.Cleanup(func() { _ = testClient.Delete(ctx, role) })
+
+	binding := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "checks", Namespace: nsName},
+		RoleRef:    rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: "Role", Name: role.Name},
+		Subjects:   []rbacv1.Subject{{Kind: "ServiceAccount", Name: saName, Namespace: nsName}},
+	}
+	g.Expect(testClient.Create(ctx, binding)).To(Succeed())
+	t.Cleanup(func() { _ = testClient.Delete(ctx, binding) })
+
+	obj := target()
+	g.Expect(checksClient.Get(ctx, key, obj)).To(Succeed())
+	g.Expect(obj.GetName()).To(Equal("target"))
+}
+
+func TestGetInventoryObjects_ImpersonatedHealthChecks(t *testing.T) {
+	const nsName = "tenant-inventory"
+	const saName = "checks"
+	setupTenantServiceAccount(t, nsName, saName)
+
+	handler := &Handler{kubeClient: kubeClient, version: "v1.0.0", statusManager: "test", namespace: "flux-system"}
+	owner := &InventoryObjectItem{APIVersion: "kustomize.toolkit.fluxcd.io/v1", Kind: "Kustomization", Namespace: nsName, Name: "apps"}
+
+	checks := &ownerHealthChecks{
+		evaluators: newHealthCheckEvaluators(ctx, newTestOwner("kustomize.toolkit.fluxcd.io/v1", "Kustomization",
+			map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "current": "true"},
+		)),
+		client: handler.impersonatedClient(ctx, nsName, saName, owner),
+	}
+	g := NewWithT(t)
+	g.Expect(checks.client).NotTo(BeNil())
+
+	// Without RBAC the object read is forbidden, proving the impersonated
+	// client is used instead of the operator's own client.
+	results := handler.GetInventoryObjects(ctx, []InventoryObjectItem{
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: nsName, Name: "target"},
+	}, true, checks)
+	g.Expect(results).To(HaveLen(1))
+	g.Expect(results[0].Error).To(Equal("Forbidden"))
+
+	// Grant read access and verify the object is returned and the health check
+	// is evaluated under the impersonated identity.
+	role := &rbacv1.Role{
+		ObjectMeta: metav1.ObjectMeta{Name: "checks", Namespace: nsName},
+		Rules: []rbacv1.PolicyRule{{
+			APIGroups: []string{""},
+			Resources: []string{"configmaps"},
+			Verbs:     []string{"get"},
+		}},
+	}
+	g.Expect(testClient.Create(ctx, role)).To(Succeed())
+	t.Cleanup(func() { _ = testClient.Delete(ctx, role) })
+
+	binding := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "checks", Namespace: nsName},
+		RoleRef:    rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: "Role", Name: role.Name},
+		Subjects:   []rbacv1.Subject{{Kind: "ServiceAccount", Name: saName, Namespace: nsName}},
+	}
+	g.Expect(testClient.Create(ctx, binding)).To(Succeed())
+	t.Cleanup(func() { _ = testClient.Delete(ctx, binding) })
+
+	results = handler.GetInventoryObjects(ctx, []InventoryObjectItem{
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: nsName, Name: "target"},
+	}, true, checks)
+	g.Expect(results).To(HaveLen(1))
+	g.Expect(results[0].Error).To(BeEmpty())
+	g.Expect(results[0].Status).To(Equal(string(status.CurrentStatus)))
 }

@@ -21,6 +21,8 @@ import (
 
 	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
 	"github.com/controlplaneio-fluxcd/flux-operator/internal/reporter"
+	"github.com/controlplaneio-fluxcd/flux-operator/internal/web/kubeclient"
+	"github.com/controlplaneio-fluxcd/flux-operator/internal/web/user"
 )
 
 // InventoryObjectItem identifies a managed object to fetch.
@@ -76,8 +78,8 @@ func (h *Handler) InventoryObjectsHandler(w http.ResponseWriter, req *http.Reque
 		return
 	}
 
-	evaluators := h.getOwnerHealthCheckEvaluators(req.Context(), oReq.Owner)
-	objects := h.GetInventoryObjects(req.Context(), oReq.Objects, oReq.StatusOnly, evaluators)
+	checks := h.getOwnerHealthCheckEvaluators(req.Context(), oReq.Owner)
+	objects := h.GetInventoryObjects(req.Context(), oReq.Objects, oReq.StatusOnly, checks)
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(map[string]any{"objects": objects}); err != nil {
@@ -100,10 +102,10 @@ const (
 // inventoryObjectsWorkers, so the number of goroutines stays constant regardless
 // of the request size. A per-object failure is reported in its Error field
 // instead of failing the whole batch. When statusOnly is true, the sanitized
-// manifest is omitted and only the status and message are returned. The
-// evaluators, built from the owner's spec.healthCheckExprs, take precedence
-// over the builtin status logic for the kinds they match.
-func (h *Handler) GetInventoryObjects(ctx context.Context, items []InventoryObjectItem, statusOnly bool, evaluators healthCheckEvaluators) []InventoryObjectResult {
+// manifest is omitted and only the status and message are returned. The health
+// check expressions compiled from the owner's spec.healthCheckExprs take
+// precedence over the builtin status logic for the kinds they match.
+func (h *Handler) GetInventoryObjects(ctx context.Context, items []InventoryObjectItem, statusOnly bool, checks *ownerHealthChecks) []InventoryObjectResult {
 	// Cap the batch size so a large request cannot fan out into excessive API
 	// calls; the surplus items are dropped rather than queried.
 	if len(items) > maxInventoryObjects {
@@ -112,7 +114,7 @@ func (h *Handler) GetInventoryObjects(ctx context.Context, items []InventoryObje
 	}
 
 	return processBatch(items, maxInventoryObjects, inventoryObjectsWorkers, func(item InventoryObjectItem) InventoryObjectResult {
-		return h.inventoryObjectResult(ctx, item, statusOnly, evaluators)
+		return h.inventoryObjectResult(ctx, item, statusOnly, checks)
 	})
 }
 
@@ -130,12 +132,27 @@ func (e healthCheckEvaluators) lookup(gk schema.GroupKind) *cel.StatusEvaluator 
 	return e[schema.GroupKind{Group: gk.Group}]
 }
 
-// getOwnerHealthCheckEvaluators fetches the owner with the caller's client and
-// compiles its spec.healthCheckExprs. It returns nil when no owner is given,
-// the owner is not a Flux Kustomization or HelmRelease (the only kinds that
-// declare health check expressions), or it cannot be read, so the caller
-// falls back to the builtin status logic.
-func (h *Handler) getOwnerHealthCheckEvaluators(ctx context.Context, owner *InventoryObjectItem) healthCheckEvaluators {
+// ownerHealthChecks holds the evaluators compiled from an owner's
+// spec.healthCheckExprs and, for requests without authentication, the client
+// that must be used to read the objects they are evaluated against. A nil
+// client means the caller's client from the request context.
+type ownerHealthChecks struct {
+	evaluators healthCheckEvaluators
+	client     client.Client
+}
+
+// getOwnerHealthCheckEvaluators fetches the owner and compiles its
+// spec.healthCheckExprs. It returns nil when no owner is given, the owner is not
+// a Flux Kustomization or HelmRelease (the only kinds that declare health check
+// expressions), it cannot be read, or the checks cannot be evaluated safely.
+//
+// When authentication is configured, the expressions are evaluated against
+// objects fetched with the caller's client, so Kubernetes RBAC decides what the
+// caller may see. When authentication is disabled there is no caller identity,
+// so the checks run under the same service account the Flux controller would
+// impersonate for the owner. If no such service account is configured, the
+// checks are skipped rather than evaluated with the operator's own privileges.
+func (h *Handler) getOwnerHealthCheckEvaluators(ctx context.Context, owner *InventoryObjectItem) *ownerHealthChecks {
 	if owner == nil || !fluxcdv1.IsFluxAPI(owner.APIVersion) {
 		return nil
 	}
@@ -143,7 +160,7 @@ func (h *Handler) getOwnerHealthCheckEvaluators(ctx context.Context, owner *Inve
 		return nil
 	}
 
-	obj, err := h.getInventoryObject(ctx, *owner)
+	obj, err := h.getInventoryObject(ctx, *owner, h.kubeClient.GetClient(ctx))
 	if err != nil {
 		if !errors.IsNotFound(err) && !errors.IsForbidden(err) {
 			log.FromContext(ctx).Error(err, "failed to get inventory owner",
@@ -155,7 +172,93 @@ func (h *Handler) getOwnerHealthCheckEvaluators(ctx context.Context, owner *Inve
 		return nil
 	}
 
-	return newHealthCheckEvaluators(ctx, obj)
+	evaluators := newHealthCheckEvaluators(ctx, obj)
+	if evaluators == nil {
+		return nil
+	}
+
+	checks := &ownerHealthChecks{evaluators: evaluators}
+	if user.KubeClient(ctx) != nil {
+		// Authentication is configured: read the objects with the caller's
+		// client so RBAC limits what the expressions can be evaluated against.
+		return checks
+	}
+
+	// Authentication is disabled: impersonate the owner's service account, or
+	// the tenant default one in the multitenant lockdown, exactly like the Flux
+	// controllers do. Falling back to the operator's client would let any
+	// caller evaluate tenant-supplied CEL against any object in the cluster.
+	checks.client = h.ownerHealthCheckClient(ctx, obj, owner)
+	if checks.client == nil {
+		return nil
+	}
+
+	return checks
+}
+
+// ownerHealthCheckClient returns the client to use for evaluating the owner's
+// health checks when authentication is disabled. It impersonates the owner's
+// service account, or the tenant default one in the multitenant lockdown,
+// mirroring the Flux controllers. It returns nil when no service account is
+// configured, in which case the checks must be skipped.
+func (h *Handler) ownerHealthCheckClient(ctx context.Context, ownerObj *unstructured.Unstructured, owner *InventoryObjectItem) client.Client {
+	sa := ownerServiceAccount(ownerObj)
+	if sa == "" {
+		sa = h.tenantDefaultServiceAccount(ctx)
+	}
+	if sa == "" {
+		return nil
+	}
+	namespace := owner.Namespace
+	if namespace == "" {
+		namespace = ownerObj.GetNamespace()
+	}
+	return h.impersonatedClient(ctx, namespace, sa, owner)
+}
+
+// ownerServiceAccount returns the service account declared in the owner's
+// spec.serviceAccountName, or an empty string when it is not set.
+func ownerServiceAccount(owner *unstructured.Unstructured) string {
+	sa, _, _ := unstructured.NestedString(owner.Object, "spec", "serviceAccountName")
+	return sa
+}
+
+// tenantDefaultServiceAccount returns the service account that the Flux
+// controllers impersonate for tenants when the multitenant lockdown is enabled,
+// or an empty string when the lockdown is disabled.
+func (h *Handler) tenantDefaultServiceAccount(ctx context.Context) string {
+	instance := &fluxcdv1.FluxInstance{}
+	key := client.ObjectKey{Name: fluxcdv1.DefaultInstanceName, Namespace: h.namespace}
+	if err := h.kubeClient.GetClient(ctx, kubeclient.WithPrivileges()).Get(ctx, key, instance); err != nil {
+		return ""
+	}
+	cluster := instance.GetCluster()
+	if !cluster.Multitenant {
+		return ""
+	}
+	if cluster.TenantDefaultServiceAccount != "" {
+		return cluster.TenantDefaultServiceAccount
+	}
+	return "default"
+}
+
+// impersonatedClient returns a client that impersonates the given service
+// account, mirroring the Flux controllers' impersonation. It returns nil when
+// the impersonated client cannot be created.
+func (h *Handler) impersonatedClient(ctx context.Context, namespace, sa string, owner *InventoryObjectItem) client.Client {
+	imp := user.Impersonation{
+		Username: fmt.Sprintf("system:serviceaccount:%s:%s", namespace, sa),
+	}
+	uc, err := h.kubeClient.GetUserClientFromCache(imp)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "failed to create impersonated client for health checks",
+			"kind", owner.Kind,
+			"name", owner.Name,
+			"namespace", owner.Namespace,
+			"serviceAccount", sa)
+		return nil
+	}
+	return h.kubeClient.GetClient(user.StoreSession(ctx, user.Details{Impersonation: imp}, uc))
 }
 
 // newHealthCheckEvaluators compiles the spec.healthCheckExprs of a Kustomization
@@ -208,14 +311,27 @@ func newHealthCheckEvaluators(ctx context.Context, owner *unstructured.Unstructu
 }
 
 // inventoryObjectResult fetches and assembles the result for a single inventory
-// item, scoped to the caller's RBAC. A fetch failure is reported in the Error
-// field; a panic during status computation or sanitization is recovered.
-func (h *Handler) inventoryObjectResult(ctx context.Context, item InventoryObjectItem, statusOnly bool, evaluators healthCheckEvaluators) (res InventoryObjectResult) {
+// item, scoped to the caller's RBAC or, when health checks require it, to the
+// owner's impersonated service account. A fetch failure is reported in the
+// Error field; a panic during status computation or sanitization is recovered.
+func (h *Handler) inventoryObjectResult(ctx context.Context, item InventoryObjectItem, statusOnly bool, checks *ownerHealthChecks) (res InventoryObjectResult) {
 	res = InventoryObjectResult{
 		APIVersion: item.APIVersion,
 		Kind:       item.Kind,
 		Namespace:  item.Namespace,
 		Name:       item.Name,
+	}
+
+	// Use the impersonated client when the health checks require one, so the
+	// objects are read with the same identity the expressions are evaluated
+	// under. Otherwise read with the caller's client.
+	kubeClient := h.kubeClient.GetClient(ctx)
+	var evaluators healthCheckEvaluators
+	if checks != nil {
+		evaluators = checks.evaluators
+		if checks.client != nil {
+			kubeClient = checks.client
+		}
 	}
 
 	defer func() {
@@ -230,7 +346,7 @@ func (h *Handler) inventoryObjectResult(ctx context.Context, item InventoryObjec
 		}
 	}()
 
-	obj, err := h.getInventoryObject(ctx, item)
+	obj, err := h.getInventoryObject(ctx, item, kubeClient)
 	switch {
 	case err == nil:
 		res.Status, res.StatusMessage = computeObjectStatus(ctx, obj, evaluators)
@@ -255,8 +371,8 @@ func (h *Handler) inventoryObjectResult(ctx context.Context, item InventoryObjec
 }
 
 // getInventoryObject fetches a single object identified by its
-// apiVersion, kind, name, and namespace.
-func (h *Handler) getInventoryObject(ctx context.Context, item InventoryObjectItem) (*unstructured.Unstructured, error) {
+// apiVersion, kind, name, and namespace using the provided client.
+func (h *Handler) getInventoryObject(ctx context.Context, item InventoryObjectItem, kubeClient client.Client) (*unstructured.Unstructured, error) {
 	gv, err := schema.ParseGroupVersion(item.APIVersion)
 	if err != nil {
 		return nil, err
@@ -265,7 +381,7 @@ func (h *Handler) getInventoryObject(ctx context.Context, item InventoryObjectIt
 	obj := &unstructured.Unstructured{}
 	obj.SetGroupVersionKind(gv.WithKind(item.Kind))
 	key := client.ObjectKey{Name: item.Name, Namespace: item.Namespace}
-	if err := h.kubeClient.GetClient(ctx).Get(ctx, key, obj); err != nil {
+	if err := kubeClient.Get(ctx, key, obj); err != nil {
 		return nil, err
 	}
 
@@ -283,7 +399,9 @@ func computeObjectStatus(ctx context.Context, obj *unstructured.Unstructured, ev
 	if ev := evaluators.lookup(obj.GroupVersionKind().GroupKind()); ev != nil {
 		res, err := ev.Evaluate(ctx, obj)
 		if err != nil {
-			return reporter.StatusUnknown, fmt.Sprintf("Failed to compute status: %s", err.Error())
+			// Do not surface the evaluator error: CEL runtime errors embed the
+			// values they failed on, which would leak the object's content.
+			return reporter.StatusUnknown, "Failed to compute status"
 		}
 		return string(res.Status), string(res.Status)
 	}
