@@ -215,6 +215,7 @@ func isReady(obj *unstructured.Unstructured) (bool, error) {
 }
 
 // isResourceReconciledFunc returns a function that checks if a resource has been reconciled and is ready.
+// A suspended resource, including a disabled ArtifactGenerator, ends the wait with an error.
 func isResourceReconciledFunc(kubeClient client.Client, obj *unstructured.Unstructured, requestTime string) wait.ConditionWithContextFunc {
 	return func(ctx context.Context) (bool, error) {
 		err := kubeClient.Get(ctx, client.ObjectKeyFromObject(obj), obj)
@@ -230,7 +231,8 @@ func isResourceReconciledFunc(kubeClient client.Client, obj *unstructured.Unstru
 		suspendedMsg := "Reconciliation is disabled"
 
 		// Check if the resource is suspended via annotations
-		if ssautil.AnyInMetadata(obj, map[string]string{fluxcdv1.ReconcileAnnotation: fluxcdv1.DisabledValue}) {
+		if ssautil.AnyInMetadata(obj, map[string]string{fluxcdv1.ReconcileAnnotation: fluxcdv1.DisabledValue}) ||
+			fluxcdv1.IsArtifactGeneratorDisabled(obj.GroupVersionKind().Group, obj.GetAnnotations()) {
 			return false, fmt.Errorf("%s for %s", suspendedMsg, obj.GetName())
 		}
 
@@ -253,7 +255,7 @@ func isResourceReconciledFunc(kubeClient client.Client, obj *unstructured.Unstru
 }
 
 // toggleSuspension toggles the suspension of a Flux resource by setting or removing the `spec.suspend` field.
-// If the resource is a Flux Operator resource, it uses annotations instead.
+// Flux Operator resources and ArtifactGenerators use reconcile annotations instead.
 // When resuming a resource, it also sets the ReconcileAt annotation.
 func toggleSuspension(ctx context.Context, gvk schema.GroupVersionKind, name, namespace string, requestTime string, suspend bool) error {
 	resource := &unstructured.Unstructured{}
@@ -278,7 +280,6 @@ func toggleSuspension(ctx context.Context, gvk schema.GroupVersionKind, name, na
 		return annotateResourceWithMap(ctx, gvk, name, namespace, annotations)
 	}
 
-	// Handle Flux resources by patching the spec.suspend field.
 	kubeClient, err := newKubeClient()
 	if err != nil {
 		return fmt.Errorf("unable to create kube client error: %w", err)
@@ -290,7 +291,19 @@ func toggleSuspension(ctx context.Context, gvk schema.GroupVersionKind, name, na
 
 	patch := client.MergeFrom(resource.DeepCopy())
 
-	if suspend {
+	if strings.EqualFold(gvk.Group, fluxcdv1.FluxSourceExtensionsGroup) && gvk.Kind == fluxcdv1.FluxArtifactGeneratorKind {
+		annotations := resource.GetAnnotations()
+		if annotations == nil {
+			annotations = make(map[string]string)
+		}
+		if suspend {
+			annotations[fluxcdv1.ArtifactGeneratorReconcileAnnotation] = fluxcdv1.DisabledValue
+		} else {
+			delete(annotations, fluxcdv1.ArtifactGeneratorReconcileAnnotation)
+			annotations[meta.ReconcileRequestAnnotation] = requestTime
+		}
+		resource.SetAnnotations(annotations)
+	} else if suspend {
 		err := unstructured.SetNestedField(resource.Object, suspend, "spec", "suspend")
 		if err != nil {
 			return fmt.Errorf("unable to set suspend field: %w", err)
@@ -384,6 +397,7 @@ type ResourceStatus struct {
 }
 
 // resourceStatusFromUnstructured extracts the ResourceStatus from an unstructured Kubernetes object.
+// A disabled ArtifactGenerator is reported as suspended regardless of its Ready condition.
 func resourceStatusFromUnstructured(obj unstructured.Unstructured) ResourceStatus {
 	name := fmt.Sprintf("%s/%s", obj.GetNamespace(), obj.GetName())
 	ready := "Unknown"
@@ -404,7 +418,8 @@ func resourceStatusFromUnstructured(obj unstructured.Unstructured) ResourceStatu
 	}
 
 	if ssautil.AnyInMetadata(&obj,
-		map[string]string{fluxcdv1.ReconcileAnnotation: fluxcdv1.DisabledValue}) {
+		map[string]string{fluxcdv1.ReconcileAnnotation: fluxcdv1.DisabledValue}) ||
+		fluxcdv1.IsArtifactGeneratorDisabled(obj.GroupVersionKind().Group, obj.GetAnnotations()) {
 		ready = "Suspended"
 	}
 

@@ -45,10 +45,12 @@ func NewTestScheme() *runtime.Scheme {
 	return s
 }
 
+// TestMain starts envtest with the operator CRDs and the source-watcher ArtifactGenerator CRD.
 func TestMain(m *testing.M) {
 	testEnv = testenv.New(
 		testenv.WithCRDPath(
 			filepath.Join("..", "..", "config", "crd", "bases"),
+			filepath.Join("..", "mcp", "k8s", "testdata", "crds", "ag.yaml"),
 		),
 		testenv.WithScheme(NewTestScheme()),
 	)

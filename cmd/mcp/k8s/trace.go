@@ -385,6 +385,7 @@ func sourceURL(obj *unstructured.Unstructured) string {
 
 // newTraceLink builds a relationship entry from a live object: Flux objects
 // report their Ready condition reason, other kinds the kstatus computed status.
+// A generator's reconcile annotation is reflected in the link's suspended flag.
 func newTraceLink(obj *unstructured.Unstructured) TraceLink {
 	link := TraceLink{Object: objectID(obj)}
 
@@ -422,7 +423,8 @@ func newTraceLink(obj *unstructured.Unstructured) TraceLink {
 	if suspend, found, err := unstructured.NestedBool(obj.Object, "spec", "suspend"); found && err == nil && suspend {
 		link.Suspended = true
 	}
-	if ssautil.AnyInMetadata(obj, map[string]string{fluxcdv1.ReconcileAnnotation: fluxcdv1.DisabledValue}) {
+	if ssautil.AnyInMetadata(obj, map[string]string{fluxcdv1.ReconcileAnnotation: fluxcdv1.DisabledValue}) ||
+		fluxcdv1.IsArtifactGeneratorDisabled(obj.GroupVersionKind().Group, obj.GetAnnotations()) {
 		link.Suspended = true
 	}
 

@@ -118,6 +118,10 @@ const (
 	// to hand over the finalization of a Namespace to an external object.
 	ArtifactGeneratorExternalFinalizerAnnotation = FluxSourceExtensionsGroup + "/externalFinalizer"
 
+	// ArtifactGeneratorReconcileAnnotation disables the reconciliation of an
+	// ArtifactGenerator when set to DisabledValue.
+	ArtifactGeneratorReconcileAnnotation = FluxSourceExtensionsGroup + "/reconcile"
+
 	// ArtifactGeneratorExternalFinalizerSelfValue is the placeholder value that a ResourceSet
 	// replaces with its own fully qualified object reference before applying
 	// a Namespace annotated with ArtifactGeneratorExternalFinalizerAnnotation.
@@ -232,6 +236,14 @@ func FluxGroupFor(kind string) (*schema.GroupKind, error) {
 // is part of the Flux API group.
 func IsFluxAPI(apiVersion string) bool {
 	return strings.Contains(apiVersion, "fluxcd.")
+}
+
+// IsArtifactGeneratorDisabled reports whether the object is an ArtifactGenerator
+// whose reconciliation is disabled by ArtifactGeneratorReconcileAnnotation.
+// The group and the value are compared case-insensitively.
+func IsArtifactGeneratorDisabled(group string, annotations map[string]string) bool {
+	return strings.EqualFold(group, FluxSourceExtensionsGroup) &&
+		strings.EqualFold(annotations[ArtifactGeneratorReconcileAnnotation], DisabledValue)
 }
 
 // FindFluxKindInfo searches for a FluxKindInfo in a case-insensitive way.

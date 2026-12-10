@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
+// TestTrace covers Flux relationships, including a suspended ArtifactGenerator producer.
 func TestTrace(t *testing.T) {
 	g := NewWithT(t)
 	ctx := context.Background()
@@ -351,10 +352,17 @@ func TestTrace(t *testing.T) {
 			},
 		}, nil)
 		createTraceObject(t, map[string]any{
-			"apiVersion": "source.extensions.fluxcd.io/v1",
+			"apiVersion": "source.extensions.fluxcd.io/v1beta1",
 			"kind":       "ArtifactGenerator",
-			"metadata":   map[string]any{"name": "gen", "namespace": fluxNS},
+			"metadata": map[string]any{
+				"name": "gen", "namespace": fluxNS,
+				"annotations": map[string]any{"source.extensions.fluxcd.io/reconcile": "disabled"},
+			},
 			"spec": map[string]any{
+				"artifacts": []any{map[string]any{
+					"name": "gen-artifact",
+					"copy": []any{map[string]any{"from": "@repo/**", "to": "@artifact/"}},
+				}},
 				"sources": []any{
 					map[string]any{
 						"alias": "repo",
@@ -377,7 +385,7 @@ func TestTrace(t *testing.T) {
 			"metadata":   map[string]any{"name": "gen-artifact", "namespace": fluxNS},
 			"spec": map[string]any{
 				"sourceRef": map[string]any{
-					"apiVersion": "source.extensions.fluxcd.io/v1",
+					"apiVersion": "source.extensions.fluxcd.io/v1beta1",
 					"kind":       "ArtifactGenerator",
 					"name":       "gen",
 					"namespace":  fluxNS,
@@ -420,6 +428,7 @@ func TestTrace(t *testing.T) {
 		g.Expect(result.Source.ProducedBy).NotTo(BeNil())
 		g.Expect(result.Source.ProducedBy.Object).To(Equal("ArtifactGenerator/" + fluxNS + "/gen"))
 		g.Expect(result.Source.ProducedBy.Status).To(Equal("ReconciliationSucceeded"))
+		g.Expect(result.Source.ProducedBy.Suspended).To(BeTrue())
 		g.Expect(result.Source.ProducedBy.BuiltFrom).To(HaveLen(2))
 		g.Expect(result.Source.ProducedBy.BuiltFrom[0].Object).To(Equal("OCIRepository/" + fluxNS + "/apps-repo"))
 		g.Expect(result.Source.ProducedBy.BuiltFrom[0].URL).To(Equal("oci://ghcr.io/org/apps"))

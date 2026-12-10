@@ -13,6 +13,15 @@ import (
 	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
 )
 
+// TestFluxLabelsToValues_DisabledGenerator verifies the suspended metric label.
+func TestFluxLabelsToValues_DisabledGenerator(t *testing.T) {
+	g := NewWithT(t)
+	obj := makeObj(fluxcdv1.FluxArtifactGeneratorKind, "gen", "default")
+	obj.SetAPIVersion("source.extensions.fluxcd.io/v1beta1")
+	setAnnotation(obj, fluxcdv1.ArtifactGeneratorReconcileAnnotation, fluxcdv1.DisabledValue)
+	g.Expect(fluxLabelsToValues(obj)).To(HaveKeyWithValue("suspended", "True"))
+}
+
 func TestRecordMetrics_FluxResource(t *testing.T) {
 	g := NewWithT(t)
 	reg := prometheus.NewRegistry()

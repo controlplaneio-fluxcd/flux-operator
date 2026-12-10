@@ -382,7 +382,27 @@ func TestNewResourceStatus_SuspendedViaSpecField(t *testing.T) {
 	})
 }
 
+// TestNewResourceStatus_SuspendedViaAnnotation covers source-watcher and operator annotations.
 func TestNewResourceStatus_SuspendedViaAnnotation(t *testing.T) {
+	t.Run("disabled ArtifactGenerator overrides Failed status", func(t *testing.T) {
+		g := NewWithT(t)
+		obj := makeObj(fluxcdv1.FluxArtifactGeneratorKind, "gen", "default")
+		obj.SetAPIVersion("source.extensions.fluxcd.io/v1beta1")
+		setCondition(obj, "False", "ReconciliationFailed", "error", "2025-01-01T00:00:00Z")
+		setAnnotation(obj, fluxcdv1.ArtifactGeneratorReconcileAnnotation, fluxcdv1.DisabledValue)
+		rs := NewResourceStatus(obj)
+		g.Expect(rs.Status).To(Equal(StatusSuspended))
+		g.Expect(rs.Message).To(Equal("Reconciliation suspended"))
+	})
+
+	t.Run("operator annotation still suspends a non-operator resource", func(t *testing.T) {
+		g := NewWithT(t)
+		obj := makeObj(fluxcdv1.FluxKustomizationKind, "app", "default")
+		obj.SetAPIVersion("kustomize.toolkit.fluxcd.io/v1")
+		setAnnotation(obj, fluxcdv1.ReconcileAnnotation, fluxcdv1.DisabledValue)
+		g.Expect(NewResourceStatus(obj).Status).To(Equal(StatusSuspended))
+	})
+
 	t.Run("reconcile=disabled annotation overrides Ready status", func(t *testing.T) {
 		g := NewWithT(t)
 		obj := makeObj(fluxcdv1.FluxInstanceKind, "flux", "flux-system")

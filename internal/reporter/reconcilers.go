@@ -116,6 +116,7 @@ func (r *FluxStatusReporter) listFluxResources(ctx context.Context, apiVersion, 
 	}
 }
 
+// getReconcilersStatus aggregates Flux resource status, counting disabled ArtifactGenerators as suspended.
 func (r *FluxStatusReporter) getReconcilersStatus(ctx context.Context,
 	crds []metav1.GroupVersionKind) ([]fluxcdv1.FluxReconcilerStatus, []ReconcilerStatsByNamespace, []ResourceStatus, []WorkloadRef, error) {
 
@@ -160,7 +161,8 @@ func (r *FluxStatusReporter) getReconcilersStatus(ctx context.Context,
 				nsStats.total++
 
 				// Suspended takes precedence over the ready condition.
-				if s, _, _ := unstructured.NestedBool(item.Object, "spec", "suspend"); s {
+				if s, _, _ := unstructured.NestedBool(item.Object, "spec", "suspend"); s ||
+					fluxcdv1.IsArtifactGeneratorDisabled(item.GroupVersionKind().Group, item.GetAnnotations()) {
 					globalStats.suspended++
 					nsStats.suspended++
 				} else if obj, err := status.GetObjectWithConditions(item.Object); err == nil {
