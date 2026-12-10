@@ -27,7 +27,7 @@ func init() {
 
 // traceKubernetesResourceInput defines the input parameters for tracing a Kubernetes resource.
 type traceKubernetesResourceInput struct {
-	APIVersion string `json:"apiVersion" jsonschema:"apiVersion of the resource. Use get_kubernetes_api_versions when unknown."`
+	APIVersion string `json:"apiVersion" jsonschema:"apiVersion of the resource, e.g. v1 or apps/v1. For custom resources, use get_kubernetes_api_versions when unknown."`
 	Kind       string `json:"kind" jsonschema:"Kind of the resource."`
 	Name       string `json:"name" jsonschema:"Name of the resource."`
 	Namespace  string `json:"namespace,omitempty" jsonschema:"Namespace of the resource; omit for cluster-scoped resources."`

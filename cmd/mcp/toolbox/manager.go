@@ -6,7 +6,6 @@ package toolbox
 import (
 	"fmt"
 	"reflect"
-	"slices"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -94,7 +93,7 @@ func addTool[In, Out any](s *mcp.Server, r *toolRecorder, t *mcp.Tool, h mcp.Too
 	r.tools = append(r.tools, t.Name)
 }
 
-// RegisterTools registers tools with the given server and returns the list of registered tool names.
+// RegisterTools registers tools with mode-specific schemas and returns the registered tool names.
 func (m *Manager) RegisterTools(server *mcp.Server, inCluster bool) []string {
 	var recorder toolRecorder
 	if m.shouldRegisterTool(ToolInstallFluxInstance, inCluster) {
@@ -119,7 +118,7 @@ func (m *Manager) RegisterTools(server *mcp.Server, inCluster bool) []string {
 		addTool(server, &recorder,
 			&mcp.Tool{
 				Name:        ToolGetKubernetesAPIVersions,
-				Description: "Retrieves the CRDs registered on the cluster and their preferred apiVersion for each kind.",
+				Description: "Returns the last stored API version for each CRD kind on the cluster.",
 			},
 			m.HandleGetAPIVersions,
 		)
@@ -128,7 +127,7 @@ func (m *Manager) RegisterTools(server *mcp.Server, inCluster bool) []string {
 		addTool(server, &recorder,
 			&mcp.Tool{
 				Name:        ToolGetKubernetesLogs,
-				Description: "Retrieves logs from a Kubernetes pod.",
+				Description: "Retrieves logs from a Pod, Deployment, StatefulSet, DaemonSet, CronJob or Job.",
 			},
 			m.HandleGetKubernetesLogs,
 		)
@@ -199,9 +198,7 @@ func (m *Manager) RegisterTools(server *mcp.Server, inCluster bool) []string {
 				panic(fmt.Sprintf("AddTool: tool %q: input schema: %v", tool.Name, err))
 			}
 			delete(schema.Properties, "yaml_path")
-			schema.Required = slices.DeleteFunc(schema.Required, func(field string) bool {
-				return field == "yaml_path"
-			})
+			schema.Required = append(schema.Required, "yaml_content")
 			tool.InputSchema = schema
 		}
 		addTool(server, &recorder, tool, m.HandleDiffKubernetesManifest)

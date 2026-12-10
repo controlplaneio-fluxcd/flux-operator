@@ -42,7 +42,7 @@ func init() {
 // installFluxInstanceInput defines the input parameters for installing Flux instance.
 type installFluxInstanceInput struct {
 	InstanceURL string `json:"instance_url" jsonschema:"The URL pointing to the Flux Instance manifest file."`
-	Timeout     string `json:"timeout,omitempty" jsonschema:"The installation timeout. Default is 5m."`
+	Timeout     string `json:"timeout,omitempty" jsonschema:"Installation timeout as a Go duration, e.g. 10m. Defaults to 5m; shorter durations are raised to 5m."`
 }
 
 // HandleInstallFluxInstance is the handler function for the install_flux_instance tool.

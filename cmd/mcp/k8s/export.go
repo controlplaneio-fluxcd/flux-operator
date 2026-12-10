@@ -168,7 +168,7 @@ func (k *Client) Export(ctx context.Context,
 }
 
 // ExportAPIs retrieves the Kubernetes CRDs and returns the
-// preferred API version for each kind as a YAML multi-doc.
+// last stored API version for each kind as a YAML multi-doc.
 func (k *Client) ExportAPIs(ctx context.Context) (string, error) {
 	var list apiextensionsv1.CustomResourceDefinitionList
 	if err := k.Client.List(ctx, &list, ctrlclient.InNamespace("")); err != nil {

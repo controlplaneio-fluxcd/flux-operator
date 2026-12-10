@@ -26,7 +26,7 @@ func init() {
 
 // getKubernetesResourcesInput defines the input parameters for retrieving Kubernetes resources.
 type getKubernetesResourcesInput struct {
-	APIVersion string   `json:"apiVersion" jsonschema:"apiVersion of the resource. Use get_kubernetes_api_versions when unknown."`
+	APIVersion string   `json:"apiVersion" jsonschema:"apiVersion of the resource, e.g. v1 or apps/v1. For custom resources, use get_kubernetes_api_versions when unknown."`
 	Kind       string   `json:"kind" jsonschema:"Kind of the resource."`
 	Name       string   `json:"name,omitempty" jsonschema:"Name of the resource; omit to list."`
 	Namespace  string   `json:"namespace,omitempty" jsonschema:"Namespace; omit for all namespaces."`

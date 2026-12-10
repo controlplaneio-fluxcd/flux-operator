@@ -60,9 +60,15 @@ func TestManager_HandleDiffKubernetesManifest(t *testing.T) {
 			matchErr: "exactly one of yaml_content or yaml_path must be set",
 		},
 		{
-			testName:  "fails with neither yaml input",
+			testName:   "fails with neither yaml input locally",
+			arguments:  map[string]any{},
+			localFiles: true,
+			matchErr:   "exactly one of yaml_content or yaml_path must be set",
+		},
+		{
+			testName:  "requires yaml content when local files are disabled",
 			arguments: map[string]any{},
-			matchErr:  "exactly one of yaml_content or yaml_path must be set",
+			matchErr:  "yaml_content is required",
 		},
 		{
 			testName: "fails with local files disabled",
