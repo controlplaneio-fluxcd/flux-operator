@@ -35,7 +35,7 @@ type getKubernetesResourcesInput struct {
 	Fields     []string `json:"fields,omitempty" jsonschema:"kubectl JSONPath expressions to include in the result to reduce its size, e.g. spec.sourceRef.name or status.conditions[?(@.type=='Ready')].message."`
 }
 
-// HandleGetKubernetesResources is the handler function for the get_kubernetes_resources tool.
+// HandleGetKubernetesResources returns matching resources or a normal text result when none match.
 func (m *Manager) HandleGetKubernetesResources(ctx context.Context, request *mcp.CallToolRequest, input getKubernetesResourcesInput) (*mcp.CallToolResult, any, error) {
 	if err := CheckScopes(ctx, ToolGetKubernetesResources, m.readOnly); err != nil {
 		return NewToolResultError(err.Error())
@@ -80,7 +80,7 @@ func (m *Manager) HandleGetKubernetesResources(ctx context.Context, request *mcp
 	}
 
 	if result == "" {
-		return NewToolResultError("No resources found")
+		return NewToolResultText("No resources found")
 	}
 
 	return NewToolResultText(result)

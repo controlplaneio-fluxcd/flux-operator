@@ -23,6 +23,11 @@ Retrieves detailed information about the Flux installation.
 
 The tool returns comprehensive details about the Flux instance configuration, including
 the distribution version information, component status and health, cluster sync statistics.
+The tool skips kinds the cluster does not serve. If listing one kind is forbidden, it returns the
+other kind's YAML followed by a `# <Kind>: list forbidden` line, or the forbidden error if there is
+no YAML to return. Other list failures return an error with the cause. If neither a FluxInstance nor
+a FluxReport is listed and neither list is forbidden, the tool returns `No Flux instance found` as a
+normal result.
 
 ### get_kubernetes_resources
 
@@ -46,6 +51,9 @@ Returns the requested resources in YAML format, including:
 - Related events (`status.events`)
 - HelmRelease inventory (`status.inventory`)
 - Metadata including Flux source references
+
+When nothing matches, the tool returns `No resources found` as a normal result. If the list fails because
+access is forbidden, the kind is not served, or the request times out, the tool returns an error with the cause.
 
 When `fields` is set, each resource is reduced to its `apiVersion`, `kind`, `metadata.name`
 and `metadata.namespace`, along with the values selected by the expressions. For example, the fields

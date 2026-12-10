@@ -5,8 +5,11 @@ package toolbox
 
 import (
 	"context"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
@@ -24,7 +27,10 @@ func init() {
 	}
 }
 
-// HandleGetFluxInstance is the handler function for the get_flux_instance tool.
+// HandleGetFluxInstance returns the FluxInstance and FluxReport, skipping kinds the cluster does not serve.
+// It appends a YAML comment for each forbidden kind when resources are found.
+// With no resources, it returns the first forbidden error or a normal empty-result message.
+// Other list failures return an error immediately.
 func (m *Manager) HandleGetFluxInstance(ctx context.Context, request *mcp.CallToolRequest, input struct{}) (*mcp.CallToolResult, any, error) {
 	if err := CheckScopes(ctx, ToolGetFluxInstance, m.readOnly); err != nil {
 		return NewToolResultError(err.Error())
@@ -38,25 +44,40 @@ func (m *Manager) HandleGetFluxInstance(ctx context.Context, request *mcp.CallTo
 		return NewToolResultErrorFromErr("Failed to get Kubernetes client", err)
 	}
 
-	result, err := kubeClient.Export(ctx, []schema.GroupVersionKind{
-		{
-			Group:   fluxcdv1.GroupVersion.Group,
-			Version: fluxcdv1.GroupVersion.Version,
-			Kind:    fluxcdv1.FluxInstanceKind,
-		},
-		{
-			Group:   fluxcdv1.GroupVersion.Group,
-			Version: fluxcdv1.GroupVersion.Version,
-			Kind:    fluxcdv1.FluxReportKind,
-		},
-	}, "", "", "", 1, true, nil)
-	if err != nil {
-		return NewToolResultErrorFromErr("Failed to determine the Flux status", err)
+	var result strings.Builder
+	var forbiddenKinds []string
+	var firstForbidden error
+	for _, kind := range []string{fluxcdv1.FluxInstanceKind, fluxcdv1.FluxReportKind} {
+		gvk := fluxcdv1.GroupVersion.WithKind(kind)
+		output, err := kubeClient.Export(ctx, []schema.GroupVersionKind{gvk}, "", "", "", 1, true, nil)
+		if meta.IsNoMatchError(err) {
+			continue
+		}
+		if apierrors.IsForbidden(err) {
+			if firstForbidden == nil {
+				firstForbidden = err
+			}
+			forbiddenKinds = append(forbiddenKinds, kind)
+			continue
+		}
+		if err != nil {
+			return NewToolResultErrorFromErr("Failed to determine the Flux status", err)
+		}
+		result.WriteString(output)
 	}
 
-	if result == "" {
-		return NewToolResultError("No Flux instance found")
+	if result.Len() == 0 {
+		if firstForbidden != nil {
+			return NewToolResultErrorFromErr("Failed to determine the Flux status", firstForbidden)
+		}
+		return NewToolResultText("No Flux instance found")
 	}
 
-	return NewToolResultText(result)
+	for _, kind := range forbiddenKinds {
+		if !strings.HasSuffix(result.String(), "\n") {
+			result.WriteByte('\n')
+		}
+		result.WriteString("# " + kind + ": list forbidden\n")
+	}
+	return NewToolResultText(result.String())
 }
