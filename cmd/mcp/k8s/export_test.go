@@ -12,15 +12,21 @@ import (
 	"github.com/fluxcd/pkg/apis/meta"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/rest"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
 )
 
+// TestExport covers filtering, projection, masking and best-effort enrichment.
 func TestExport(t *testing.T) {
 	mockNamespace := &corev1.Namespace{
 		ObjectMeta: metav1.ObjectMeta{
@@ -384,13 +390,6 @@ func TestExport(t *testing.T) {
 			fields:     []string{"spec.distribution.version"},
 		},
 		{
-			testName:    "no match for kind",
-			emptyResult: true,
-
-			apiVersion: "fluxcd.controlplane.io/v1",
-			kind:       "FluxInstanceNotFound",
-		},
-		{
 			testName:    "no match for selector",
 			emptyResult: true,
 
@@ -448,6 +447,47 @@ func TestExport(t *testing.T) {
 			if tt.emptyResult {
 				g.Expect(result).To(BeEmpty())
 			}
+		})
+	}
+}
+
+// TestExportListResults distinguishes empty matches from fresh discovery and authorization failures.
+func TestExportListResults(t *testing.T) {
+	g := NewWithT(t)
+	user, err := testEnv.AddUser(envtest.User{Name: "export-no-rbac"}, nil)
+	g.Expect(err).NotTo(HaveOccurred())
+	newClient := func(config *rest.Config) *Client {
+		httpClient, err := rest.HTTPClientFor(config)
+		g.Expect(err).NotTo(HaveOccurred())
+		mapper, err := apiutil.NewDynamicRESTMapper(config, httpClient)
+		g.Expect(err).NotTo(HaveOccurred())
+		c, err := ctrlclient.New(config, ctrlclient.Options{Scheme: NewTestScheme(), Mapper: mapper})
+		g.Expect(err).NotTo(HaveOccurred())
+		return NewClient(c, config, mapper)
+	}
+
+	configMap := corev1.SchemeGroupVersion.WithKind("ConfigMap")
+	tests := []struct {
+		name     string
+		client   *Client
+		gvk      schema.GroupVersionKind
+		checkErr func(error) bool
+	}{
+		{"absent group", newClient(testEnv.Config), schema.GroupVersionKind{Group: "example.invalid", Version: "v1", Kind: "Missing"}, apimeta.IsNoMatchError},
+		{"missing kind", testClient, corev1.SchemeGroupVersion.WithKind("NoSuchKind"), apimeta.IsNoMatchError},
+		{"missing name", testClient, configMap, nil},
+		{"forbidden", newClient(user.Config()), configMap, apierrors.IsForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewWithT(t)
+			result, err := tt.client.Export(testCtx, []schema.GroupVersionKind{tt.gvk}, "missing-configmap", "default", "", 0, true, nil)
+			if tt.checkErr == nil {
+				g.Expect(err).NotTo(HaveOccurred())
+			} else {
+				g.Expect(tt.checkErr(err)).To(BeTrue(), "expected a matching list error, got %v", err)
+			}
+			g.Expect(result).To(BeEmpty())
 		})
 	}
 }

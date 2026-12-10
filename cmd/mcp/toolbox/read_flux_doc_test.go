@@ -52,7 +52,7 @@ func TestManagerHandleReadFluxDoc(t *testing.T) {
 		{
 			name:     "heading read",
 			input:    readFluxDocInput{Path: "/docs/crd/helmrelease", Heading: "values"},
-			contains: []string{"Path: /docs/crd/helmrelease   Title: HelmRelease", fmt.Sprintf("Lines %d-%d of %d. Next: offset=%d.", start, end, total, end+1), "## Values"},
+			contains: []string{"Path: /docs/crd/helmrelease   Title: HelmRelease", fmt.Sprintf("Lines %d-%d of %d. Next: omit heading and use offset=%d.", start, end, total, end+1), "## Values"},
 		},
 		{
 			name:     "offset and limit read",

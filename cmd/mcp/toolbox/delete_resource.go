@@ -28,7 +28,7 @@ type deleteKubernetesResourceInput struct {
 	APIVersion string `json:"apiVersion" jsonschema:"The apiVersion of the resource to delete."`
 	Kind       string `json:"kind" jsonschema:"The kind of the resource to delete."`
 	Name       string `json:"name" jsonschema:"The name of the resource to delete."`
-	Namespace  string `json:"namespace,omitempty" jsonschema:"The namespace of the resource to delete."`
+	Namespace  string `json:"namespace,omitempty" jsonschema:"The namespace of the resource to delete. Required for namespaced resources."`
 }
 
 // HandleDeleteKubernetesResource is the handler function for the delete_kubernetes_resource tool.

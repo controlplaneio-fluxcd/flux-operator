@@ -26,16 +26,16 @@ func init() {
 
 // getKubernetesResourcesInput defines the input parameters for retrieving Kubernetes resources.
 type getKubernetesResourcesInput struct {
-	APIVersion string   `json:"apiVersion" jsonschema:"apiVersion of the resource. Use get_kubernetes_api_versions when unknown."`
+	APIVersion string   `json:"apiVersion" jsonschema:"apiVersion of the resource, e.g. v1 or apps/v1. For custom resources, use get_kubernetes_api_versions when unknown."`
 	Kind       string   `json:"kind" jsonschema:"Kind of the resource."`
 	Name       string   `json:"name,omitempty" jsonschema:"Name of the resource; omit to list."`
 	Namespace  string   `json:"namespace,omitempty" jsonschema:"Namespace; omit for all namespaces."`
-	Selector   string   `json:"selector,omitempty" jsonschema:"Label selector in the format key1=value1 key2=value2."`
+	Selector   string   `json:"selector,omitempty" jsonschema:"Label selector in the format key1=value1,key2=value2."`
 	Limit      float64  `json:"limit,omitempty" jsonschema:"Max number of resources to return."`
 	Fields     []string `json:"fields,omitempty" jsonschema:"kubectl JSONPath expressions to include in the result to reduce its size, e.g. spec.sourceRef.name or status.conditions[?(@.type=='Ready')].message."`
 }
 
-// HandleGetKubernetesResources is the handler function for the get_kubernetes_resources tool.
+// HandleGetKubernetesResources returns matching resources or a normal text result when none match.
 func (m *Manager) HandleGetKubernetesResources(ctx context.Context, request *mcp.CallToolRequest, input getKubernetesResourcesInput) (*mcp.CallToolResult, any, error) {
 	if err := CheckScopes(ctx, ToolGetKubernetesResources, m.readOnly); err != nil {
 		return NewToolResultError(err.Error())
@@ -80,7 +80,7 @@ func (m *Manager) HandleGetKubernetesResources(ctx context.Context, request *mcp
 	}
 
 	if result == "" {
-		return NewToolResultError("No resources found")
+		return NewToolResultText("No resources found")
 	}
 
 	return NewToolResultText(result)

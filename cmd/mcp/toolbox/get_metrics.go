@@ -26,8 +26,8 @@ func init() {
 type getKubernetesMetricsInput struct {
 	PodName      string  `json:"pod_name,omitempty" jsonschema:"Pod name; omit to select all pods."`
 	PodNamespace string  `json:"pod_namespace" jsonschema:"Namespace of the pods."`
-	PodSelector  string  `json:"pod_selector,omitempty" jsonschema:"Label selector in the format key1=value1 key2=value2."`
-	Limit        float64 `json:"limit,omitempty" jsonschema:"Max resources. Defaults to 100."`
+	PodSelector  string  `json:"pod_selector,omitempty" jsonschema:"Label selector in the format key1=value1,key2=value2. Only filters pods when pod_name is omitted."`
+	Limit        float64 `json:"limit,omitempty" jsonschema:"Max pods to read. Defaults to 100; ignored when pod_name is set."`
 }
 
 // HandleGetKubernetesMetrics is the handler function for the get_kubernetes_metrics tool.

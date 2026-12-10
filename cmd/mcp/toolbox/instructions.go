@@ -35,7 +35,7 @@ func (m *Manager) Instructions(inCluster bool) string {
 	if has(ToolGetKubernetesResources) {
 		b.WriteString("- Read Kubernetes and Flux resources with " + ToolGetKubernetesResources + ".")
 		if has(ToolGetKubernetesAPIVersions) {
-			b.WriteString(" Never guess an apiVersion, call " + ToolGetKubernetesAPIVersions + " when it is unknown.")
+			b.WriteString(" When the apiVersion of a custom resource is unknown, call " + ToolGetKubernetesAPIVersions + ".")
 		}
 		b.WriteString("\n")
 		b.WriteString("- When listing many resources or when only some fields matter, set the fields parameter of " +

@@ -46,7 +46,7 @@ then call `read_flux_doc` with the returned `Path` and heading anchor to read th
 - To find the GitOps pipeline that delivers an object (pod, workload or Flux resource), call
   the `trace_kubernetes_resource` tool; it reports the Flux objects managing the object and their source.
 - When listing many resources or when only specific fields are relevant, set the `fields` parameter of the `get_kubernetes_resources` tool to kubectl JSONPath expressions (e.g. `spec.chart.spec.version`, `status.conditions[?(@.type=="Ready")].message`) to reduce the result size. Include `status.events` and `status.inventory` in `fields` when the events or the inventory are needed.
-- Don't make assumptions about the `apiVersion` of a Kubernetes or Flux resource, call the `get_kubernetes_api_versions` tool to find the correct one.
+- When the `apiVersion` of a custom resource is unknown, call `get_kubernetes_api_versions`.
 - When asked to use a specific cluster, call the `get_kubeconfig_contexts` tool to find the cluster context before switching to it with the `set_kubeconfig_context` tool.
 - After switching the context to a new cluster, call the `get_flux_instance` tool to determine the Flux Operator status and settings.
 - To determine if a Kubernetes resource is Flux-managed, search the metadata field for `fluxcd` labels.

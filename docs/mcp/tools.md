@@ -23,6 +23,11 @@ Retrieves detailed information about the Flux installation.
 
 The tool returns comprehensive details about the Flux instance configuration, including
 the distribution version information, component status and health, cluster sync statistics.
+The tool skips kinds the cluster does not serve. If listing one kind is forbidden, it returns the
+other kind's YAML followed by a `# <Kind>: list forbidden` line, or the forbidden error if there is
+no YAML to return. Other list failures return an error with the cause. If neither a FluxInstance nor
+a FluxReport is listed and neither list is forbidden, the tool returns `No Flux instance found` as a
+normal result.
 
 ### get_kubernetes_resources
 
@@ -46,6 +51,9 @@ Returns the requested resources in YAML format, including:
 - Related events (`status.events`)
 - HelmRelease inventory (`status.inventory`)
 - Metadata including Flux source references
+
+When nothing matches, the tool returns `No resources found` as a normal result. If the list fails because
+access is forbidden, the kind is not served, or the request times out, the tool returns an error with the cause.
 
 When `fields` is set, each resource is reduced to its `apiVersion`, `kind`, `metadata.name`
 and `metadata.namespace`, along with the values selected by the expressions. For example, the fields
@@ -252,8 +260,8 @@ This tool depends on the Kubernetes metrics-server being installed in the cluste
 
 - `pod_name` (optional): The name of the pod, when not specified all pods are selected.
 - `pod_namespace` (required): The namespace of the pods.
-- `pod_selector` (optional): Label selector in the format `key1=value1,key2=value2`
-- `limit` (optional): Maximum number of metrics to return (default: 100)
+- `pod_selector` (optional): Label selector in the format `key1=value1,key2=value2`. Only filters pods when `pod_name` is omitted.
+- `limit` (optional): Maximum number of pods to read (default: 100). Ignored when `pod_name` is set.
 
 **Output:**
 
@@ -261,14 +269,13 @@ Returns the metrics for the specified pods, including CPU and Memory for each co
 
 ### get_kubernetes_api_versions
 
-Retrieves the Kubernetes CRDs registered on the cluster and returns the preferred apiVersion for each kind.
+Returns the last stored API version for each CRD kind on the cluster.
 
 **Parameters:** None
 
 **Output:**
 
-Returns a mapping of Kubernetes resource kinds to their preferred API versions,
-which is essential for crafting valid API calls.
+Returns one YAML document per CRD with its group, kind and the last entry in `status.storedVersions`.
 
 ## Multi-Cluster Tools
 
@@ -310,7 +317,7 @@ Triggers an on-demand reconciliation of a Flux resource and can optionally recon
 - `kind` (required): The kind of the Flux resource
 - `name` (required): The name of the Flux resource
 - `namespace` (required): The namespace of the Flux resource
-- `with_source` (optional): Whether to reconcile the referenced source first (default: false). For a HelmRelease with `chart.kind: OCIRepository`, the generated OCIRepository named `<namespace>-<name>` is reconciled, or skipped if it does not exist yet
+- `with_source` (optional): Reconcile the source in `spec.chartRef`, `spec.sourceRef` or `spec.chart.spec.sourceRef` first, if present (default: false). ExternalArtifact sources are skipped. For a HelmRelease with `spec.chart.kind: OCIRepository`, reconcile the generated OCIRepository named `<namespace>-<name>` if it exists.
 
 Note that HelmRelease and ResourceSetInputProvider receive a forced reconciliation.
 
@@ -370,7 +377,7 @@ Kustomization build options and `postBuild` substitutions, ResourceSet `copyFrom
 When `yaml_path` is advertised, exactly one of `yaml_content` or `yaml_path` must be specified;
 otherwise, `yaml_content` must be specified.
 
-- `yaml_content` (optional): The complete multi-document YAML build output to diff
+- `yaml_content` (required unless `yaml_path` is used): The complete multi-document YAML build output to diff
 - `yaml_path` (optional): The absolute path to a local multi-document YAML build output file;
   mutually exclusive with `yaml_content`, advertised only when the server runs locally over the
   `stdio` transport, with a 64 MiB file size limit
@@ -503,7 +510,7 @@ Installs Flux Operator and a Flux instance on the cluster from a manifest URL.
 **Parameters:**
 
 - `instance_url` (required): The URL pointing to the Flux Instance manifest file (supports HTTPS and OCI URLs)
-- `timeout` (optional): The installation timeout duration (default: 5m)
+- `timeout` (optional): Installation timeout as a Go duration, e.g. `10m`. Defaults to `5m`; shorter durations are raised to `5m`.
 
 **Output:**
 
@@ -552,10 +559,12 @@ The tool returns one text item per matching section in this shape:
 ```text
 Title: HelmRelease — Writing a HelmRelease spec > Values
 Path: /docs/crd/helmrelease
+Anchor: #values
 Lines: 458-546 of 2339
 Content: <chunk markdown, ≤2,000 chars>
 ```
 
+`Anchor` is omitted for sections without a heading anchor.
 Long content is truncated at a line boundary and includes a `read_flux_doc` hint. If `path`
 does not identify a page or section, the result lists the five closest documentation paths.
 If no sections match, the result suggests changing the keywords or restricting the path.
@@ -576,13 +585,13 @@ Reads a Flux Operator documentation page as Markdown using a path returned by `s
 
 ```text
 Path: /docs/crd/helmrelease   Title: HelmRelease
-Lines 458-546 of 2339. Next: offset=547.
+Lines 458-546 of 2339. Next: omit heading and use offset=547.
 ---
 <section markdown>
 ```
 
-A heading slice ends before the next heading at the same or a higher level. Without a heading,
-use `offset` and `limit` to page through the document. Every response is capped at 30 KB and
+A heading slice ends before the next heading at the same or a higher level. To continue,
+omit `heading` and use the next `offset`. Every response is capped at 30 KB and
 reports the next offset; the final slice reports `End of document.` instead. An ambiguous heading
 text match uses the first matching heading and reports the other anchors. An unknown path returns
 the closest paths, while an unknown heading returns the page outline with heading text and anchors.

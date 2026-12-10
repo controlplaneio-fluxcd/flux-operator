@@ -38,7 +38,7 @@ type reconcileFluxResourceInput struct {
 	Kind       string `json:"kind" jsonschema:"The kind of the Flux resource e.g. Kustomization, HelmRelease, ResourceSet, ResourceSetInputProvider, FluxInstance, GitRepository, OCIRepository, HelmRepository, HelmChart, Bucket, ImageRepository, ImagePolicy, ImageUpdateAutomation, Receiver."`
 	Name       string `json:"name" jsonschema:"The name of the Flux resource."`
 	Namespace  string `json:"namespace" jsonschema:"The namespace of the Flux resource."`
-	WithSource bool   `json:"with_source,omitempty" jsonschema:"If true, the source referenced by the resource (spec.sourceRef, spec.chartRef or spec.chart.spec.sourceRef) is reconciled first. For a HelmRelease with spec.chart.kind OCIRepository, the generated OCIRepository named <namespace>-<name> is reconciled, or skipped if it does not exist yet. Applies to Kustomization and HelmRelease."`
+	WithSource bool   `json:"with_source,omitempty" jsonschema:"Reconcile the source in spec.chartRef, spec.sourceRef or spec.chart.spec.sourceRef first, if present. Skip ExternalArtifact sources. For a HelmRelease with spec.chart.kind OCIRepository, reconcile the generated OCIRepository named <namespace>-<name> if it exists."`
 }
 
 // fluxSourceReference identifies a Flux source referenced by another resource.

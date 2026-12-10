@@ -39,13 +39,16 @@ type diffKubernetesManifestInput struct {
 	OwnerNamespace string `json:"owner_namespace,omitempty" jsonschema:"Namespace of the owning Flux resource."`
 }
 
-// HandleDiffKubernetesManifest is the handler function for the diff_kubernetes_manifest tool.
+// HandleDiffKubernetesManifest diffs inline YAML or, in local mode, a manifest file.
 func (m *Manager) HandleDiffKubernetesManifest(ctx context.Context, request *mcp.CallToolRequest, input diffKubernetesManifestInput) (*mcp.CallToolResult, any, error) {
 	if err := CheckScopes(ctx, ToolDiffKubernetesManifest, m.readOnly); err != nil {
 		return NewToolResultError(err.Error())
 	}
 
 	if (input.YAMLContent == "") == (input.YAMLPath == "") {
+		if !m.localFiles && input.YAMLPath == "" {
+			return NewToolResultError("yaml_content is required")
+		}
 		return NewToolResultError("exactly one of yaml_content or yaml_path must be set")
 	}
 

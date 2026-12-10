@@ -211,6 +211,9 @@ func TestManager_DiffKubernetesManifestSchemaLocalFiles(t *testing.T) {
 			g.Expect(hasPath).To(Equal(tt.hasPath))
 			if tt.hasPath {
 				g.Expect(yamlPath.Description).To(Equal("Absolute path to a local multi-doc YAML file to diff."))
+				g.Expect(schema.Required).NotTo(ContainElement("yaml_content"))
+			} else {
+				g.Expect(schema.Required).To(ContainElement("yaml_content"))
 			}
 		})
 	}
@@ -265,7 +268,7 @@ func TestManager_ToolSchemasIncludeProperties(t *testing.T) {
 		},
 		ToolDiffKubernetesManifest: {
 			properties: []string{"yaml_content", "flux_object", "owner_kind", "owner_name", "owner_namespace"},
-			required:   []string{},
+			required:   []string{"yaml_content"},
 		},
 		ToolApplyKubernetesManifest: {
 			properties: []string{"yaml_content", "overwrite"},

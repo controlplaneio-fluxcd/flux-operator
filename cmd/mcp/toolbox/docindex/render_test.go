@@ -16,8 +16,9 @@ func TestRenderHitTitles(t *testing.T) {
 	doc := &Doc{Path: "/docs/test", Title: "Test", LineCount: 10}
 	intro := RenderHit(Hit{Doc: doc, Chunk: &Chunk{HeadingTrail: "Test", StartLine: 1, EndLine: 2, Text: "intro"}})
 	g.Expect(intro).To(HavePrefix("Title: Test\nPath: /docs/test\nLines: 1-2 of 10\nContent: intro"))
-	nested := RenderHit(Hit{Doc: doc, Chunk: &Chunk{HeadingTrail: "Test > Parent > Child", StartLine: 3, EndLine: 4, Text: "body"}})
+	nested := RenderHit(Hit{Doc: doc, Chunk: &Chunk{HeadingTrail: "Test > Parent > Child", Anchor: "child", StartLine: 3, EndLine: 4, Text: "body"}})
 	g.Expect(nested).To(HavePrefix("Title: Test — Parent > Child\n"))
+	g.Expect(nested).To(ContainSubstring("\nAnchor: #child\n"))
 	g.Expect(nested).ToNot(ContainSubstring("Link:"))
 }
 
@@ -126,13 +127,13 @@ func TestRenderDocHeadingSection(t *testing.T) {
 	doc := readTestDoc()
 
 	text := RenderDoc(doc, &doc.Headings[5], 1, 400, "")
-	g.Expect(text).To(ContainSubstring("Lines 21-26 of 40. Next: offset=27."))
+	g.Expect(text).To(ContainSubstring("Lines 21-26 of 40. Next: omit heading and use offset=27."))
 	g.Expect(text).To(ContainSubstring("line 21"))
 	g.Expect(text).To(ContainSubstring("line 26"))
 	g.Expect(text).ToNot(ContainSubstring("line 27"))
 
 	text = RenderDoc(doc, &doc.Headings[4], 1, 400, "")
-	g.Expect(text).To(ContainSubstring("Lines 18-34 of 40. Next: offset=35."))
+	g.Expect(text).To(ContainSubstring("Lines 18-34 of 40. Next: omit heading and use offset=35."))
 }
 
 func TestRenderDocOffsetPaging(t *testing.T) {

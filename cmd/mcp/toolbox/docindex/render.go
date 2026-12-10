@@ -10,7 +10,7 @@ import (
 
 const searchSnippetChars = 2000
 
-// RenderHit renders a search hit in the MCP search tool's four-line shape.
+// RenderHit renders a search hit with its path, optional heading anchor and line range.
 func RenderHit(hit Hit) string {
 	if hit.Chunk == nil || hit.Doc == nil {
 		return ""
@@ -37,8 +37,12 @@ func RenderHit(hit Hit) string {
 		content = string(runes[:cut]) + "\n… [truncated — " + hint + " for the rest]"
 	}
 
-	return fmt.Sprintf("Title: %s\nPath: %s\nLines: %d-%d of %d\nContent: %s",
-		title, hit.Doc.Path, hit.Chunk.StartLine, hit.Chunk.EndLine, hit.Doc.LineCount, content)
+	anchorLine := ""
+	if hit.Chunk.Anchor != "" {
+		anchorLine = "\nAnchor: #" + hit.Chunk.Anchor
+	}
+	return fmt.Sprintf("Title: %s\nPath: %s%s\nLines: %d-%d of %d\nContent: %s",
+		title, hit.Doc.Path, anchorLine, hit.Chunk.StartLine, hit.Chunk.EndLine, hit.Doc.LineCount, content)
 }
 
 // RenderNoResults renders the search response for a query with no hits.
@@ -111,7 +115,7 @@ func RenderOutline(doc *Doc, heading string) string {
 	return b.String()
 }
 
-// RenderDoc renders a line-bounded document or heading section slice for the read tool.
+// RenderDoc renders a line-bounded document or heading section slice with a continuation hint.
 func RenderDoc(doc *Doc, heading *Heading, offset, limit int, note string) string {
 	if doc == nil {
 		return ""
@@ -149,6 +153,8 @@ func RenderDoc(doc *Doc, heading *Heading, offset, limit int, note string) strin
 	nextHint := fmt.Sprintf(" Next: offset=%d.", end+1)
 	if end == total {
 		nextHint = " End of document."
+	} else if heading != nil {
+		nextHint = fmt.Sprintf(" Next: omit heading and use offset=%d.", end+1)
 	}
 	header := fmt.Sprintf("Path: %s   Title: %s\nLines %d-%d of %d.%s", doc.Path, doc.Title, start, end, total, nextHint)
 	if note != "" {
