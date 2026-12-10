@@ -83,7 +83,7 @@ func distroSignLicenseKeyCmdRun(cmd *cobra.Command, args []string) error {
 	}
 
 	// Parse the JWKS data and extract the private key
-	pk, err := lkm.EdPrivateKeyFromSet(jwksData)
+	pk, err := lkm.PrivateKeyFromSet(jwksData)
 	if err != nil {
 		return err
 	}

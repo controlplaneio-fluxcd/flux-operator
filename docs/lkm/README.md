@@ -3,7 +3,7 @@
 Flux Operator LKM provides cryptographic license key management and attestation functionality
 for the Flux distribution. LKM is built on industry-standard cryptographic primitives:
 
-- **Ed25519 digital signatures** compliant with FIPS 186-5 for license signing
+- **ML-DSA-87 post-quantum digital signatures** compliant with FIPS 204 (JOSE RFC 9964) for license and attestation signing
 - **ECDH-ES key agreement** for secure key exchange
 - **SHA-256 hashing** for data integrity verification
 - **JSON Web Key (JWK)** format for interoperable key management
@@ -18,7 +18,7 @@ enabling comprehensive license management and artifact attestation across the Fl
 
 ### License Management
 
-- EdDSA-based license signing and verification using Ed25519 keys
+- ML-DSA-87 license signing and verification
 - JWT-based license keys with standard header and payload structure
 - Time-based license expiration with customizable validity periods
 - Capability-based access control for fine-grained feature management

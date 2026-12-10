@@ -4,6 +4,7 @@
 package lkm
 
 import (
+	"crypto/mldsa"
 	"encoding/json"
 	"errors"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 	. "github.com/onsi/gomega"
 )
@@ -312,6 +314,45 @@ func TestManifestsAttestation_Verify(t *testing.T) {
 		g.Expect(err).To(HaveOccurred())
 		g.Expect(files).To(BeNil())
 		g.Expect(errors.Is(err, ErrVerifySig)).To(BeTrue())
+	})
+
+	t.Run("fails with token signed by another algorithm", func(t *testing.T) {
+		g := NewWithT(t)
+		publicKey, privateKey := genTestKeys(t)
+		testDir := createTestDirectory(t)
+
+		ma := NewManifestsAttestation("test-audience")
+		token, _, err := ma.Sign(privateKey, testDir, nil)
+		g.Expect(err).ToNot(HaveOccurred())
+
+		key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+		g.Expect(err).ToNot(HaveOccurred())
+		jws, err := ParseSignedToken([]byte(token))
+		g.Expect(err).ToNot(HaveOccurred())
+		otherToken := signTestToken(t, jose.MLDSA65, key, publicKey.KeyID, jws.UnsafePayloadWithoutVerification())
+
+		ma2 := NewManifestsAttestation("test-audience")
+		files, err := ma2.Verify([]byte(otherToken), publicKey, testDir, nil)
+		g.Expect(err).To(HaveOccurred())
+		g.Expect(files).To(BeNil())
+		g.Expect(errors.Is(err, ErrParseToken)).To(BeTrue())
+	})
+
+	t.Run("fails with public key of another key ID", func(t *testing.T) {
+		g := NewWithT(t)
+		publicKey, privateKey := genTestKeys(t)
+		testDir := createTestDirectory(t)
+
+		ma := NewManifestsAttestation("test-audience")
+		token, _, err := ma.Sign(privateKey, testDir, nil)
+		g.Expect(err).ToNot(HaveOccurred())
+
+		publicKey.KeyID = "other-key-id"
+		ma2 := NewManifestsAttestation("test-audience")
+		files, err := ma2.Verify([]byte(token), publicKey, testDir, nil)
+		g.Expect(err).To(HaveOccurred())
+		g.Expect(files).To(BeNil())
+		g.Expect(errors.Is(err, ErrKIDMismatch)).To(BeTrue())
 	})
 
 	t.Run("fails when directory contents changed", func(t *testing.T) {

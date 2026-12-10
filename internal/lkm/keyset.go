@@ -4,7 +4,7 @@
 package lkm
 
 import (
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,8 +12,16 @@ import (
 	"github.com/go-jose/go-jose/v4"
 )
 
-// EdKeySet represents a JWK Set object for holding Ed25519 public or private keys.
-type EdKeySet struct {
+// SigningAlgorithm is the only JWS algorithm accepted for signing keys,
+// license keys and attestations: ML-DSA-87 as specified in FIPS 204 and RFC 9964.
+const SigningAlgorithm = jose.MLDSA87
+
+// signingAlgorithms is the allowlist passed to the JWS parser.
+var signingAlgorithms = []jose.SignatureAlgorithm{SigningAlgorithm}
+
+// SigningKeySet represents a JWK Set object for holding
+// ML-DSA-87 public keys or a single ML-DSA-87 private key.
+type SigningKeySet struct {
 	// Issuer is the identifier of the entity that issued the keys.
 	// It should be present when the set contains a private key.
 	// If the set contains only public keys, this field must be empty.
@@ -22,21 +30,21 @@ type EdKeySet struct {
 	Keys []jose.JSONWebKey `json:"keys"`
 }
 
-// EdPublicKey is an envelope for an Ed25519 public key,
+// SigningPublicKey is an envelope for an ML-DSA-87 public key,
 // and its key ID.
-type EdPublicKey struct {
-	// Key is the Ed25519 public key.
-	Key ed25519.PublicKey
+type SigningPublicKey struct {
+	// Key is the ML-DSA-87 public key.
+	Key *mldsa.PublicKey
 
 	// KeyID is the unique identifier for the key.
 	KeyID string
 }
 
-// EdPrivateKey is an envelope for an Ed25519 private key,
+// SigningPrivateKey is an envelope for an ML-DSA-87 private key,
 // including its key ID and issuer information.
-type EdPrivateKey struct {
-	// Key is the Ed25519 private key.
-	Key ed25519.PrivateKey
+type SigningPrivateKey struct {
+	// Key is the ML-DSA-87 private key.
+	Key *mldsa.PrivateKey
 
 	// KeyID is the unique identifier for the key.
 	KeyID string
@@ -45,26 +53,31 @@ type EdPrivateKey struct {
 	Issuer string
 }
 
-// NewPublicKeySet creates a new EdKeySet for holding public keys.
-func NewPublicKeySet() *EdKeySet {
-	return &EdKeySet{
+// NewPublicKeySet creates a new SigningKeySet for holding public keys.
+func NewPublicKeySet() *SigningKeySet {
+	return &SigningKeySet{
 		Keys: []jose.JSONWebKey{},
 	}
 }
 
-// NewPrivateKeySet creates a new EdKeySet for holding a private key.
-func NewPrivateKeySet(issuer string) *EdKeySet {
-	return &EdKeySet{
+// NewPrivateKeySet creates a new SigningKeySet for holding a private key.
+func NewPrivateKeySet(issuer string) *SigningKeySet {
+	return &SigningKeySet{
 		Issuer: issuer,
 		Keys:   []jose.JSONWebKey{},
 	}
 }
 
-// AddPublicKey adds a new Ed25519 key to the EdKeySet.
+// AddPublicKey adds a new ML-DSA-87 public key to the SigningKeySet.
 // The key set is designed to hold multiple public keys.
-func (k *EdKeySet) AddPublicKey(key ed25519.PublicKey, keyID string) error {
+// It returns ErrKeyAlgNotMLDSA if the key uses a parameter set other than ML-DSA-87.
+func (k *SigningKeySet) AddPublicKey(key *mldsa.PublicKey, keyID string) error {
 	if k.Issuer != "" {
-		return fmt.Errorf("cannot add public key to EdKeySet with issuer set")
+		return fmt.Errorf("cannot add public key to SigningKeySet with issuer set")
+	}
+
+	if !isMLDSA87PublicKey(key) {
+		return ErrKeyAlgNotMLDSA
 	}
 
 	for _, existingKey := range k.Keys {
@@ -76,7 +89,7 @@ func (k *EdKeySet) AddPublicKey(key ed25519.PublicKey, keyID string) error {
 	jwk := jose.JSONWebKey{
 		Key:       key,
 		KeyID:     keyID,
-		Algorithm: string(jose.EdDSA),
+		Algorithm: string(SigningAlgorithm),
 		Use:       UseTypeSig,
 	}
 
@@ -85,21 +98,26 @@ func (k *EdKeySet) AddPublicKey(key ed25519.PublicKey, keyID string) error {
 	return nil
 }
 
-// AddPrivateKey adds a new Ed25519 private key to the EdKeySet.
+// AddPrivateKey adds a new ML-DSA-87 private key to the SigningKeySet.
 // The key set is designed to hold a single private key.
-func (k *EdKeySet) AddPrivateKey(key ed25519.PrivateKey, keyID string) error {
+// It returns ErrKeyAlgNotMLDSA if the key uses a parameter set other than ML-DSA-87.
+func (k *SigningKeySet) AddPrivateKey(key *mldsa.PrivateKey, keyID string) error {
 	if k.Issuer == "" {
 		return fmt.Errorf("issuer must be set before adding a private key")
 	}
 
 	if len(k.Keys) > 0 {
-		return fmt.Errorf("EdKeySet already contains a private key, cannot add another")
+		return fmt.Errorf("SigningKeySet already contains a private key, cannot add another")
+	}
+
+	if !isMLDSA87PrivateKey(key) {
+		return ErrKeyAlgNotMLDSA
 	}
 
 	jwk := jose.JSONWebKey{
 		Key:       key,
 		KeyID:     keyID,
-		Algorithm: string(jose.EdDSA),
+		Algorithm: string(SigningAlgorithm),
 		Use:       UseTypeSig,
 	}
 
@@ -107,17 +125,19 @@ func (k *EdKeySet) AddPrivateKey(key ed25519.PrivateKey, keyID string) error {
 	return nil
 }
 
-// ToJSON converts the EdKeySet to a JSON byte slice.
-func (k *EdKeySet) ToJSON() ([]byte, error) {
+// ToJSON converts the SigningKeySet to a JSON byte slice.
+// ML-DSA keys are serialized as RFC 9964 AKP JWKs,
+// with private keys in the 32-byte seed form.
+func (k *SigningKeySet) ToJSON() ([]byte, error) {
 	return json.MarshalIndent(k, "", "  ")
 }
 
-// WriteFile writes the EdKeySet to the specified file in JSON format.
+// WriteFile writes the SigningKeySet to the specified file in JSON format.
 // If the set contains a private key, it restricts permissions to owner only (0600).
 // If the set contains only public keys, it allows read/write for owner and read for others (0644).
 // If the file already exists and contains public keys, it appends the new keys to the existing set,
 // ensuring no duplicate key IDs are added.
-func (k *EdKeySet) WriteFile(filePath string) error {
+func (k *SigningKeySet) WriteFile(filePath string) error {
 	if len(k.Keys) == 0 {
 		return ErrKeySetEmpty
 	}
@@ -143,7 +163,7 @@ func (k *EdKeySet) WriteFile(filePath string) error {
 	} else {
 		// For public key set, if the file exists, we append the keys to the existing file.
 		if _, err := os.Stat(filePath); !os.IsNotExist(err) {
-			existingKeySet, err := EdKeySetFromFile(filePath)
+			existingKeySet, err := SigningKeySetFromFile(filePath)
 			if err != nil {
 				return fmt.Errorf("failed to read existing key set from file %s: %w", filePath, err)
 			}
@@ -176,11 +196,13 @@ func (k *EdKeySet) WriteFile(filePath string) error {
 	return os.WriteFile(filePath, data, perm)
 }
 
-// EdKeySetFromJSON creates an EdKeySet from a JSON byte slice.
-func EdKeySetFromJSON(data []byte) (*EdKeySet, error) {
-	var keySet EdKeySet
+// SigningKeySetFromJSON creates a SigningKeySet from a JSON byte slice.
+// Every key in the set must have a unique key ID, the use 'sig',
+// the algorithm 'ML-DSA-87' and ML-DSA-87 key material.
+func SigningKeySetFromJSON(data []byte) (*SigningKeySet, error) {
+	var keySet SigningKeySet
 	if err := json.Unmarshal(data, &keySet); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal EdKeySet: %w", err)
+		return nil, fmt.Errorf("failed to unmarshal SigningKeySet: %w", err)
 	}
 
 	// Validate the key set
@@ -188,55 +210,47 @@ func EdKeySetFromJSON(data []byte) (*EdKeySet, error) {
 		return nil, ErrKeySetEmpty
 	}
 	if keySet.Issuer != "" && len(keySet.Keys) > 1 {
-		return nil, fmt.Errorf("EdKeySet with issuer %s cannot contain multiple keys", keySet.Issuer)
+		return nil, fmt.Errorf("SigningKeySet with issuer %s cannot contain multiple keys", keySet.Issuer)
 	}
+	seen := make(map[string]struct{}, len(keySet.Keys))
 	for _, key := range keySet.Keys {
-		if key.KeyID == "" {
-			return nil, ErrKIDMissing
+		if err := validateSigningKey(key); err != nil {
+			return nil, err
 		}
-		if key.Use != UseTypeSig {
-			return nil, ErrKeyUseNotSig
+		if _, ok := seen[key.KeyID]; ok {
+			return nil, fmt.Errorf("key with ID %s: %w", key.KeyID, ErrKIDDuplicate)
 		}
-		if key.Algorithm != string(jose.EdDSA) {
-			return nil, ErrKeyAlgNotEdDA
-		}
+		seen[key.KeyID] = struct{}{}
 	}
 
 	return &keySet, nil
 }
 
-// EdKeySetFromFile reads an EdKeySet from a JSON file.
-func EdKeySetFromFile(filePath string) (*EdKeySet, error) {
+// SigningKeySetFromFile reads a SigningKeySet from a JSON file.
+func SigningKeySetFromFile(filePath string) (*SigningKeySet, error) {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read from file %s: %w", filePath, err)
 	}
-	return EdKeySetFromJSON(data)
+	return SigningKeySetFromJSON(data)
 }
 
-// EdPublicKeyFromSet extracts the Ed25519 public key by key ID
-// from a byte slice representing an EdKeySet in JSON format.
-func EdPublicKeyFromSet(data []byte, keyID string) (*EdPublicKey, error) {
-	keySet, err := EdKeySetFromJSON(data)
+// PublicKeyFromSet extracts the ML-DSA-87 public key by key ID
+// from a byte slice representing a SigningKeySet in JSON format.
+func PublicKeyFromSet(data []byte, keyID string) (*SigningPublicKey, error) {
+	keySet, err := SigningKeySetFromJSON(data)
 	if err != nil {
 		return nil, err
 	}
 
 	for _, key := range keySet.Keys {
 		if key.KeyID == keyID {
-			if key.Algorithm != string(jose.EdDSA) {
-				return nil, fmt.Errorf("key with ID %s has unsupported algorithm: %w", keyID, ErrKeyAlgNotEdDA)
-			}
-			if key.Use != UseTypeSig {
-				return nil, fmt.Errorf("key with ID %s has unsupported use: %w", keyID, ErrKeyUseNotSig)
-			}
-
-			publicKey, ok := key.Key.(ed25519.PublicKey)
+			publicKey, ok := key.Key.(*mldsa.PublicKey)
 			if !ok {
-				return nil, fmt.Errorf("key with ID %s is not an Ed25519 public key", keyID)
+				return nil, fmt.Errorf("key with ID %s: %w", keyID, ErrKeyNotPublic)
 			}
 
-			return &EdPublicKey{
+			return &SigningPublicKey{
 				Key:   publicKey,
 				KeyID: key.KeyID,
 			}, nil
@@ -246,35 +260,60 @@ func EdPublicKeyFromSet(data []byte, keyID string) (*EdPublicKey, error) {
 	return nil, ErrKeyNotFound
 }
 
-// EdPrivateKeyFromSet extracts the first Ed25519 private key
-// from a byte slice representing an EdKeySet in JSON format.
-func EdPrivateKeyFromSet(data []byte) (*EdPrivateKey, error) {
-	keySet, err := EdKeySetFromJSON(data)
+// PrivateKeyFromSet extracts the ML-DSA-87 private key
+// from a byte slice representing a SigningKeySet in JSON format.
+func PrivateKeyFromSet(data []byte) (*SigningPrivateKey, error) {
+	keySet, err := SigningKeySetFromJSON(data)
 	if err != nil {
 		return nil, err
 	}
 
 	firstKey := keySet.Keys[0]
-	if firstKey.KeyID == "" {
-		return nil, ErrKIDMissing
-	}
-
-	if firstKey.Algorithm != string(jose.EdDSA) {
-		return nil, ErrKeyAlgNotEdDA
-	}
-
-	if firstKey.Use != UseTypeSig {
-		return nil, ErrKeyUseNotSig
-	}
-
-	privateKey, ok := firstKey.Key.(ed25519.PrivateKey)
+	privateKey, ok := firstKey.Key.(*mldsa.PrivateKey)
 	if !ok {
 		return nil, ErrKeyNotPrivate
 	}
 
-	return &EdPrivateKey{
+	return &SigningPrivateKey{
 		Key:    privateKey,
 		KeyID:  firstKey.KeyID,
 		Issuer: keySet.Issuer,
 	}, nil
+}
+
+// validateSigningKey checks that the JWK has a key ID, the use 'sig',
+// the algorithm 'ML-DSA-87', and holds an ML-DSA-87 public or private key.
+func validateSigningKey(jwk jose.JSONWebKey) error {
+	if jwk.KeyID == "" {
+		return ErrKIDMissing
+	}
+	if jwk.Use != UseTypeSig {
+		return fmt.Errorf("key with ID %s: %w", jwk.KeyID, ErrKeyUseNotSig)
+	}
+	if jwk.Algorithm != string(SigningAlgorithm) {
+		return fmt.Errorf("key with ID %s: %w", jwk.KeyID, ErrKeyAlgNotMLDSA)
+	}
+	switch key := jwk.Key.(type) {
+	case *mldsa.PublicKey:
+		if !isMLDSA87PublicKey(key) {
+			return fmt.Errorf("key with ID %s: %w", jwk.KeyID, ErrKeyAlgNotMLDSA)
+		}
+	case *mldsa.PrivateKey:
+		if !isMLDSA87PrivateKey(key) {
+			return fmt.Errorf("key with ID %s: %w", jwk.KeyID, ErrKeyAlgNotMLDSA)
+		}
+	default:
+		return fmt.Errorf("key with ID %s: %w", jwk.KeyID, ErrKeyAlgNotMLDSA)
+	}
+	return nil
+}
+
+// isMLDSA87PublicKey reports whether key is a non-nil, non-zero ML-DSA-87 public key.
+func isMLDSA87PublicKey(key *mldsa.PublicKey) bool {
+	return key != nil && *key != (mldsa.PublicKey{}) && key.Parameters() == mldsa.MLDSA87()
+}
+
+// isMLDSA87PrivateKey reports whether key is a non-nil, non-zero ML-DSA-87 private key.
+func isMLDSA87PrivateKey(key *mldsa.PrivateKey) bool {
+	return key != nil && *key != (mldsa.PrivateKey{}) && isMLDSA87PublicKey(key.PublicKey())
 }

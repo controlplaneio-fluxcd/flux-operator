@@ -5,8 +5,8 @@ package lkm
 
 import (
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -24,15 +24,16 @@ const (
 	UseTypeSig = "sig"
 )
 
-// NewSigningKeySet generates a new Ed25519 key pair
+// NewSigningKeySet generates a new ML-DSA-87 key pair
 // and returns a public and private JSON Web Key Set.
 // The private key set is associated with the issuer.
 // The key ID is generated using UUID v6.
-func NewSigningKeySet(issuer string) (publicKeySet *EdKeySet, privateKeySet *EdKeySet, err error) {
-	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+func NewSigningKeySet(issuer string) (publicKeySet *SigningKeySet, privateKeySet *SigningKeySet, err error) {
+	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("failed to generate ML-DSA-87 key: %w", err)
 	}
+	publicKey := privateKey.PublicKey()
 
 	kid, err := uuid.NewV6()
 	if err != nil {

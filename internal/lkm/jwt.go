@@ -4,17 +4,22 @@
 package lkm
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/go-jose/go-jose/v4"
 )
 
-// GenerateSignedToken signs the JSON-encoded byte slice using the EdPrivateKey and returns a JWT token.
+// GenerateSignedToken signs the JSON-encoded byte slice using the ML-DSA-87
+// SigningPrivateKey and returns a JWT token.
 // The returned token contains the KID header set to the private key's KeyID.
-func GenerateSignedToken(payload []byte, privateKey *EdPrivateKey) (string, error) {
+func GenerateSignedToken(payload []byte, privateKey *SigningPrivateKey) (string, error) {
 	if privateKey == nil {
 		return "", ErrPrivateKeyRequired
+	}
+	if !isMLDSA87PrivateKey(privateKey.Key) {
+		return "", ErrKeyAlgNotMLDSA
 	}
 
 	// Create the signer options
@@ -24,9 +29,8 @@ func GenerateSignedToken(payload []byte, privateKey *EdPrivateKey) (string, erro
 	// Set the KID header to the private key's KeyID
 	signerOpts.WithHeader("kid", privateKey.KeyID)
 
-	// Create the signer using the Ed25519 private key
 	signer, err := jose.NewSigner(jose.SigningKey{
-		Algorithm: jose.EdDSA,
+		Algorithm: SigningAlgorithm,
 		Key:       privateKey.Key,
 	}, &signerOpts)
 	if err != nil {
@@ -53,51 +57,94 @@ func GenerateSignedToken(payload []byte, privateKey *EdPrivateKey) (string, erro
 // It returns the verified payload containing the JWT claims if successful,
 // or an error if verification fails.
 func VerifySignedToken(jwtData []byte, jwksData []byte) ([]byte, error) {
-	// Parse the signed JWT token
-	jws, err := jose.ParseSignedCompact(strings.TrimSpace(string(jwtData)), []jose.SignatureAlgorithm{jose.EdDSA})
+	jws, kid, err := parseSignedTokenWithKID(jwtData)
 	if err != nil {
-		return nil, ErrParseToken
-	}
-	if len(jws.Signatures) == 0 {
-		return nil, ErrSigNotFound
-	}
-
-	// Extract the KID from the JWT headers
-	kid := jws.Signatures[0].Protected.KeyID
-	if kid == "" {
-		return nil, ErrKIDNotFoundInHeaders
+		return nil, err
 	}
 
 	// Read the public key for the specific key ID
-	publicKey, err := EdPublicKeyFromSet(jwksData, kid)
-	if err != nil {
+	publicKey, err := PublicKeyFromSet(jwksData, kid)
+	if errors.Is(err, ErrKeyNotFound) {
 		return nil, ErrKIDNotFoundInJWKs
 	}
+	if err != nil {
+		return nil, err
+	}
 
-	// Verify the JWT signature using the public key
-	verifiedPayload, err := jws.Verify(publicKey.Key)
+	return verifyParsedToken(jws, kid, publicKey)
+}
+
+// PublicKeyForToken returns the public key from the JWKs data
+// that matches the KID header of the signed JWT token.
+// The token is not verified, the returned key is meant to be
+// passed to the verification functions of this package.
+func PublicKeyForToken(jwtData []byte, jwksData []byte) (*SigningPublicKey, error) {
+	_, kid, err := parseSignedTokenWithKID(jwtData)
+	if err != nil {
+		return nil, err
+	}
+
+	return PublicKeyFromSet(jwksData, kid)
+}
+
+// ParseSignedToken parses a signed JWT token in compact format,
+// accepting only the SigningAlgorithm. The signature is not verified.
+func ParseSignedToken(jwtData []byte) (*jose.JSONWebSignature, error) {
+	jws, err := jose.ParseSignedCompact(strings.TrimSpace(string(jwtData)), signingAlgorithms)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrParseToken, err)
+	}
+
+	return jws, nil
+}
+
+// parseSignedTokenWithKID parses a signed JWT token with ParseSignedToken
+// and returns it together with the KID from the protected header.
+func parseSignedTokenWithKID(jwtData []byte) (*jose.JSONWebSignature, string, error) {
+	jws, err := ParseSignedToken(jwtData)
+	if err != nil {
+		return nil, "", err
+	}
+
+	kid := jws.Signatures[0].Protected.KeyID
+	if kid == "" {
+		return nil, "", ErrKIDNotFoundInHeaders
+	}
+
+	return jws, kid, nil
+}
+
+// verifySignedToken parses the signed JWT token and verifies
+// its signature with the given public key.
+// It returns the verified payload.
+func verifySignedToken(jwtData []byte, publicKey *SigningPublicKey) ([]byte, error) {
+	jws, kid, err := parseSignedTokenWithKID(jwtData)
+	if err != nil {
+		return nil, err
+	}
+
+	return verifyParsedToken(jws, kid, publicKey)
+}
+
+// verifyParsedToken verifies the signature of a token parsed with
+// parseSignedTokenWithKID using the given public key.
+// The token KID must match the public key ID, and the public key
+// must be an ML-DSA-87 key.
+func verifyParsedToken(jws *jose.JSONWebSignature, kid string, publicKey *SigningPublicKey) ([]byte, error) {
+	if publicKey == nil {
+		return nil, ErrPublicKeyRequired
+	}
+	if kid != publicKey.KeyID {
+		return nil, ErrKIDMismatch
+	}
+	if !isMLDSA87PublicKey(publicKey.Key) {
+		return nil, ErrKeyAlgNotMLDSA
+	}
+
+	payload, err := jws.Verify(publicKey.Key)
 	if err != nil {
 		return nil, ErrVerifySig
 	}
 
-	return verifiedPayload, nil
-}
-
-// GetKeyIDFromToken extracts the KID header from a signed JWT token.
-func GetKeyIDFromToken(jwtData []byte) (string, error) {
-	jws, err := jose.ParseSignedCompact(strings.TrimSpace(string(jwtData)), []jose.SignatureAlgorithm{jose.EdDSA})
-	if err != nil {
-		return "", ErrParseToken
-	}
-
-	if len(jws.Signatures) == 0 {
-		return "", ErrSigNotFound
-	}
-
-	kid := jws.Signatures[0].Protected.KeyID
-	if kid == "" {
-		return "", ErrKIDNotFoundInHeaders
-	}
-
-	return kid, nil
+	return payload, nil
 }

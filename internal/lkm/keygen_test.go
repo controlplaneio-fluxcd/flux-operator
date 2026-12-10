@@ -5,7 +5,7 @@ package lkm
 
 import (
 	"crypto/ecdsa"
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"encoding/json"
 	"errors"
 	"os"
@@ -32,7 +32,7 @@ func TestNewSigningKeySet(t *testing.T) {
 		g.Expect(publicKeySet.Issuer).To(BeEmpty())
 		g.Expect(publicKeySet.Keys).To(HaveLen(1))
 		g.Expect(publicKeySet.Keys[0].KeyID).ToNot(BeEmpty())
-		g.Expect(publicKeySet.Keys[0].Algorithm).To(Equal("EdDSA"))
+		g.Expect(publicKeySet.Keys[0].Algorithm).To(Equal("ML-DSA-87"))
 		g.Expect(publicKeySet.Keys[0].Use).To(Equal("sig"))
 
 		// Verify the key ID is a valid UUID
@@ -40,23 +40,32 @@ func TestNewSigningKeySet(t *testing.T) {
 		g.Expect(err).ToNot(HaveOccurred())
 
 		// Verify public key type
-		_, ok := publicKeySet.Keys[0].Key.(ed25519.PublicKey)
+		publicKey, ok := publicKeySet.Keys[0].Key.(*mldsa.PublicKey)
 		g.Expect(ok).To(BeTrue())
+		g.Expect(publicKey.Parameters()).To(Equal(mldsa.MLDSA87()))
 
 		// Verify private key set
 		g.Expect(privateKeySet.Issuer).To(Equal(issuer))
 		g.Expect(privateKeySet.Keys).To(HaveLen(1))
 		g.Expect(privateKeySet.Keys[0].KeyID).To(Equal(publicKeySet.Keys[0].KeyID))
-		g.Expect(privateKeySet.Keys[0].Algorithm).To(Equal("EdDSA"))
+		g.Expect(privateKeySet.Keys[0].Algorithm).To(Equal("ML-DSA-87"))
 		g.Expect(privateKeySet.Keys[0].Use).To(Equal("sig"))
 
 		// Verify private key type
-		privateKey, ok := privateKeySet.Keys[0].Key.(ed25519.PrivateKey)
+		privateKey, ok := privateKeySet.Keys[0].Key.(*mldsa.PrivateKey)
 		g.Expect(ok).To(BeTrue())
 
 		// Verify the keys are a valid pair
-		publicKeyFromPrivate := privateKey.Public().(ed25519.PublicKey)
-		g.Expect(publicKeyFromPrivate).To(Equal(publicKeySet.Keys[0].Key))
+		g.Expect(privateKey.PublicKey().Equal(publicKey)).To(BeTrue())
+
+		publicData, err := publicKeySet.ToJSON()
+		g.Expect(err).ToNot(HaveOccurred())
+		_, err = PublicKeyFromSet(publicData, publicKeySet.Keys[0].KeyID)
+		g.Expect(err).ToNot(HaveOccurred())
+		privateData, err := privateKeySet.ToJSON()
+		g.Expect(err).ToNot(HaveOccurred())
+		_, err = PrivateKeyFromSet(privateData)
+		g.Expect(err).ToNot(HaveOccurred())
 	})
 
 	t.Run("generates unique key IDs on multiple calls", func(t *testing.T) {

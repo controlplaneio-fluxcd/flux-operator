@@ -4,13 +4,18 @@
 package main
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	. "github.com/onsi/gomega"
 
 	"github.com/controlplaneio-fluxcd/flux-operator/internal/lkm"
@@ -293,4 +298,65 @@ func TestDistroSignAndVerifyLicenseKeyWithHTTPKeySet(t *testing.T) {
 	g.Expect(err).ToNot(HaveOccurred())
 	g.Expect(verifyOutput).To(ContainSubstring("✔ license key was issued by http-test-issuer"))
 	g.Expect(verifyOutput).To(ContainSubstring("✔ license key is valid until"))
+}
+
+func TestDistroLicenseKeyRejectsEd25519(t *testing.T) {
+	g := NewWithT(t)
+	tempDir := t.TempDir()
+
+	_, err := executeCommand([]string{"distro", "keygen", "sig", "test.issuer", "--output-dir", tempDir})
+	g.Expect(err).ToNot(HaveOccurred())
+	privateKeyFile, publicKeyFile, err := findKeyFiles(tempDir)
+	g.Expect(err).ToNot(HaveOccurred())
+
+	edPublicKey, edPrivateKey, err := ed25519.GenerateKey(rand.Reader)
+	g.Expect(err).ToNot(HaveOccurred())
+	kid := "ed25519-key"
+	edJWK := func(key any) jose.JSONWebKey {
+		return jose.JSONWebKey{Key: key, KeyID: kid, Algorithm: string(jose.EdDSA), Use: "sig"}
+	}
+	edPrivateData, err := json.Marshal(lkm.SigningKeySet{Issuer: "test.issuer", Keys: []jose.JSONWebKey{edJWK(edPrivateKey)}})
+	g.Expect(err).ToNot(HaveOccurred())
+	edPrivateFile := filepath.Join(tempDir, "ed-private.jwks")
+	g.Expect(os.WriteFile(edPrivateFile, edPrivateData, 0600)).To(Succeed())
+	edPublicData, err := json.Marshal(lkm.SigningKeySet{Keys: []jose.JSONWebKey{edJWK(edPublicKey)}})
+	g.Expect(err).ToNot(HaveOccurred())
+	edPublicFile := filepath.Join(tempDir, "ed-public.jwks")
+	g.Expect(os.WriteFile(edPublicFile, edPublicData, 0644)).To(Succeed())
+
+	lic, err := lkm.NewLicense("test.issuer", "Test Company", distroDefaultAudience, 24*time.Hour, nil)
+	g.Expect(err).ToNot(HaveOccurred())
+	payload, err := lic.ToJSON()
+	g.Expect(err).ToNot(HaveOccurred())
+	opts := (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", kid)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: edPrivateKey}, opts)
+	g.Expect(err).ToNot(HaveOccurred())
+	jws, err := signer.Sign(payload)
+	g.Expect(err).ToNot(HaveOccurred())
+	token, err := jws.CompactSerialize()
+	g.Expect(err).ToNot(HaveOccurred())
+	licenseFile := filepath.Join(tempDir, "ed-license.jwt")
+	g.Expect(os.WriteFile(licenseFile, []byte(token), 0644)).To(Succeed())
+
+	_, err = executeCommand([]string{"distro", "sign", "license-key", "--customer", "Test Company", "--duration", "30",
+		"--key-set", edPrivateFile, "--output", filepath.Join(tempDir, "license.jwt")})
+	g.Expect(err).To(HaveOccurred())
+	g.Expect(errors.Is(err, lkm.ErrKeyAlgNotMLDSA)).To(BeTrue())
+
+	_, err = executeCommand([]string{"distro", "verify", "license-key", licenseFile, "--key-set", publicKeyFile})
+	g.Expect(err).To(HaveOccurred())
+	g.Expect(errors.Is(err, lkm.ErrParseToken)).To(BeTrue())
+
+	mldsaLicenseFile := filepath.Join(tempDir, "license.jwt")
+	_, err = executeCommand([]string{"distro", "sign", "license-key", "--customer", "Test Company", "--duration", "30",
+		"--key-set", privateKeyFile, "--output", mldsaLicenseFile})
+	g.Expect(err).ToNot(HaveOccurred())
+
+	_, err = executeCommand([]string{"distro", "verify", "license-key", mldsaLicenseFile, "--key-set", edPublicFile})
+	g.Expect(err).To(HaveOccurred())
+	g.Expect(errors.Is(err, lkm.ErrKeyAlgNotMLDSA)).To(BeTrue())
+
+	_, err = executeCommand([]string{"distro", "revoke", "license-key", licenseFile, "--output", filepath.Join(tempDir, "revoked.rks")})
+	g.Expect(err).To(HaveOccurred())
+	g.Expect(errors.Is(err, lkm.ErrParseToken)).To(BeTrue())
 }

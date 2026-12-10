@@ -23,11 +23,11 @@ type ContentType string
 
 const (
 	// ContentTypeKeySet represents the JSON Web Key Set content type.
-	// Suitable for fetching jose.JSONWebKeySet documents with Ed25519 or ECC keys.
+	// Suitable for fetching jose.JSONWebKeySet documents with ML-DSA-87 or ECC keys.
 	ContentTypeKeySet ContentType = "application/jwks"
 
 	// ContentTypeToken represents the JSON Web Token content type.
-	// Suitable for fetching jose.JSONWebSignature documents with EdDSA signed payloads.
+	// Suitable for fetching jose.JSONWebSignature documents with ML-DSA-87 signed payloads.
 	ContentTypeToken ContentType = "application/jwt"
 
 	// ContentTypeEncryptedToken represents the JSON Web Encryption content type.

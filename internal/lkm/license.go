@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 )
 
@@ -168,8 +167,8 @@ func (lic *License) ToJSON() ([]byte, error) {
 	return data, nil
 }
 
-// Sign returns a JWT token signed with the provided EdPrivateKey.
-func (lic *License) Sign(privateKey *EdPrivateKey) (string, error) {
+// Sign returns a JWT token signed with the provided ML-DSA-87 SigningPrivateKey.
+func (lic *License) Sign(privateKey *SigningPrivateKey) (string, error) {
 	if privateKey == nil {
 		return "", ErrPrivateKeyRequired
 	}
@@ -184,21 +183,18 @@ func (lic *License) Sign(privateKey *EdPrivateKey) (string, error) {
 }
 
 // GetLicenseFromToken extracts the License from a signed JWT token.
-// It returns an error if the token signature cannot be verified using
-// the provided EdPublicKey or if the JWT claims of the LicenseKey are invalid.
-func GetLicenseFromToken(jwtData []byte, publicKey *EdPublicKey) (*License, error) {
+// It returns an error if the token is not signed with ML-DSA-87,
+// if the token KID does not match the KeyID of the provided SigningPublicKey,
+// if the signature cannot be verified using the provided SigningPublicKey,
+// or if the JWT claims of the LicenseKey are invalid.
+func GetLicenseFromToken(jwtData []byte, publicKey *SigningPublicKey) (*License, error) {
 	if publicKey == nil {
 		return nil, ErrPublicKeyRequired
 	}
 
-	jws, err := jose.ParseSignedCompact(strings.TrimSpace(string(jwtData)), []jose.SignatureAlgorithm{jose.EdDSA})
+	payload, err := verifySignedToken(jwtData, publicKey)
 	if err != nil {
-		return nil, InvalidLicenseKeyError(ErrParseToken)
-	}
-
-	payload, err := jws.Verify(publicKey.Key)
-	if err != nil {
-		return nil, InvalidLicenseKeyError(ErrVerifySig)
+		return nil, InvalidLicenseKeyError(err)
 	}
 
 	var lk LicenseKey
