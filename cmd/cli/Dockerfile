@@ -1,5 +1,5 @@
 # Import tools
-FROM ghcr.io/fluxcd/flux-cli:v2.10.1@sha256:0253c5c82a8d98858f33dfe722afdfde83aa17dce05571f5846c26ea40d71b50 AS flux-cli
+FROM ghcr.io/fluxcd/flux-cli:v2.10.2@sha256:93ea80c999baa0638323fda24a74780ec74ae28c2866f8a1c8dfb39d0466122f AS flux-cli
 FROM ghcr.io/fluxcd/flux-schema:v0.18.1@sha256:cbd1da3f3d7f75d6a0ea9ab51b17a31bc2d5bc4a2448c1e3a5241011608db4cc AS flux-schema
 FROM ghcr.io/fluxcd/flux-mirror:v0.17.0@sha256:295d2afd15c8d631f86ac0b2aedba8e4f06e0d04a600473b8660e12d9fe8b5bc AS flux-mirror
 FROM registry.k8s.io/kubectl:v1.37.4@sha256:ffa73f706fa1bd37dee6b5300670334b0275a8754ac263f7623b1ff51e219c21 AS kubectl
