@@ -126,4 +126,18 @@ describe('theme utilities', () => {
     expect(initialThemeModule.appliedTheme.value).toBe(initialThemeModule.themes.dark) // Should remain dark
     expect(document.documentElement.classList.contains('dark')).toBe(true)
   })
+
+  it('should sync the theme-color meta tag with the applied theme', () => {
+    const meta = document.createElement('meta')
+    meta.setAttribute('name', 'theme-color')
+    document.head.appendChild(meta)
+
+    initialThemeModule.themeMode.value = initialThemeModule.themes.dark
+    expect(meta.getAttribute('content')).toBe('#111827')
+
+    initialThemeModule.themeMode.value = initialThemeModule.themes.light
+    expect(meta.getAttribute('content')).toBe('#f9fafb')
+
+    meta.remove()
+  })
 })

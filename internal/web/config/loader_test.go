@@ -167,6 +167,33 @@ spec:
 			},
 		},
 		{
+			name: "valid YAML with PWA config",
+			content: `apiVersion: web.fluxcd.controlplane.io/v1
+kind: Config
+spec:
+  pwa:
+    enabled: true
+    shortName: Flux Ops
+`,
+			wantErr: "",
+			validate: func(g Gomega, spec *fluxcdv1.WebConfigSpec) {
+				g.Expect(spec.PWA).NotTo(BeNil())
+				g.Expect(spec.PWA.Enabled).NotTo(BeNil())
+				g.Expect(*spec.PWA.Enabled).To(BeTrue())
+				g.Expect(spec.PWA.ShortName).To(Equal("Flux Ops"))
+			},
+		},
+		{
+			name: "PWA without shortName is invalid",
+			content: `apiVersion: web.fluxcd.controlplane.io/v1
+kind: Config
+spec:
+  pwa:
+    enabled: true
+`,
+			wantErr: "invalid PWA configuration: shortName must be set",
+		},
+		{
 			name:    "invalid YAML syntax",
 			content: "invalid: yaml: [content",
 			wantErr: "yaml:",
