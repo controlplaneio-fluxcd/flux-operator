@@ -46,6 +46,7 @@ type ResourceStatus struct {
 
 // NewResourceStatus extracts the ResourceStatus from an unstructured Kubernetes object.
 // Maps Kubernetes condition status to one of: "Ready", "Failed", "Progressing", "Suspended", "Unknown"
+// A disabled ArtifactGenerator takes precedence over its Ready condition.
 // nolint: gocyclo
 func NewResourceStatus(obj unstructured.Unstructured) ResourceStatus {
 	status := StatusUnknown
@@ -130,7 +131,8 @@ func NewResourceStatus(obj unstructured.Unstructured) ResourceStatus {
 	// Check for suspended state (takes precedence over condition status)
 	// Check reconcile annotation
 	if ssautil.AnyInMetadata(&obj,
-		map[string]string{fluxcdv1.ReconcileAnnotation: fluxcdv1.DisabledValue}) {
+		map[string]string{fluxcdv1.ReconcileAnnotation: fluxcdv1.DisabledValue}) ||
+		fluxcdv1.IsArtifactGeneratorDisabled(obj.GroupVersionKind().Group, obj.GetAnnotations()) {
 		status = StatusSuspended
 		message = "Reconciliation suspended"
 	}

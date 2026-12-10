@@ -5,7 +5,32 @@ package v1
 
 import (
 	"testing"
+
+	. "github.com/onsi/gomega"
 )
+
+// TestIsArtifactGeneratorDisabled checks group scoping and case-insensitive disablement.
+func TestIsArtifactGeneratorDisabled(t *testing.T) {
+	tests := []struct {
+		name        string
+		group       string
+		annotations map[string]string
+		disabled    bool
+	}{
+		{"disabled", FluxSourceExtensionsGroup, map[string]string{ArtifactGeneratorReconcileAnnotation: "disabled"}, true},
+		{"mixed case", "Source.Extensions.FluxCD.io", map[string]string{ArtifactGeneratorReconcileAnnotation: "Disabled"}, true},
+		{"enabled", FluxSourceExtensionsGroup, map[string]string{ArtifactGeneratorReconcileAnnotation: "enabled"}, false},
+		{"absent key", FluxSourceExtensionsGroup, map[string]string{ReconcileAnnotation: DisabledValue}, false},
+		{"nil annotations", FluxSourceExtensionsGroup, nil, false},
+		{"other group", FluxSourceGroup, map[string]string{ArtifactGeneratorReconcileAnnotation: "disabled"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewWithT(t)
+			g.Expect(IsArtifactGeneratorDisabled(tt.group, tt.annotations)).To(Equal(tt.disabled))
+		})
+	}
+}
 
 func TestFluxGroupFor(t *testing.T) {
 	testCases := []struct {

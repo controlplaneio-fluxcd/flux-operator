@@ -54,7 +54,7 @@ func NewTestScheme() *runtime.Scheme {
 }
 
 // setupActionRBAC creates RBAC that grants custom action verbs (reconcile, suspend, resume)
-// to all authenticated users. This is needed for tests that use the privileged context.
+// on operator resources and ArtifactGenerators for tests using the privileged context.
 func setupActionRBAC(ctx context.Context, c client.Client) error {
 	clusterRole := &rbacv1.ClusterRole{
 		ObjectMeta: metav1.ObjectMeta{
@@ -65,6 +65,11 @@ func setupActionRBAC(ctx context.Context, c client.Client) error {
 				APIGroups: []string{fluxcdv1.GroupVersion.Group},
 				Resources: []string{"*"},
 				Verbs:     []string{"reconcile", "suspend", "resume", "download"},
+			},
+			{
+				APIGroups: []string{fluxcdv1.FluxSourceExtensionsGroup},
+				Resources: []string{"artifactgenerators"},
+				Verbs:     []string{"suspend", "resume"},
 			},
 			{
 				APIGroups: []string{"batch"},
@@ -102,6 +107,7 @@ func setupActionRBAC(ctx context.Context, c client.Client) error {
 	return nil
 }
 
+// TestMain starts envtest with the operator CRDs and the source-watcher ArtifactGenerator CRD.
 func TestMain(m *testing.M) {
 	ctx, cancel = context.WithCancel(ctrl.SetupSignalHandler())
 
@@ -110,6 +116,7 @@ func TestMain(m *testing.M) {
 	testEnv = &envtest.Environment{
 		CRDDirectoryPaths: []string{
 			filepath.Join("..", "..", "config", "crd", "bases"),
+			filepath.Join("..", "..", "cmd", "mcp", "k8s", "testdata", "crds", "ag.yaml"),
 		},
 		ErrorIfCRDPathMissing: true,
 	}

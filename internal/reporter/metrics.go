@@ -186,6 +186,7 @@ func commonLabelsToValues(obj unstructured.Unstructured) prometheus.Labels {
 	return labels
 }
 
+// fluxLabelsToValues builds resource metric labels, including suspension by field or generator annotation.
 // nolint: gocyclo
 func fluxLabelsToValues(obj unstructured.Unstructured) prometheus.Labels {
 	labels := commonLabelsToValues(obj)
@@ -196,7 +197,8 @@ func fluxLabelsToValues(obj unstructured.Unstructured) prometheus.Labels {
 	labels["source_name"] = ""
 	labels["path"] = ""
 
-	if suspended, _, _ := unstructured.NestedBool(obj.Object, "spec", "suspend"); suspended {
+	if suspended, _, _ := unstructured.NestedBool(obj.Object, "spec", "suspend"); suspended ||
+		fluxcdv1.IsArtifactGeneratorDisabled(obj.GroupVersionKind().Group, obj.GetAnnotations()) {
 		labels["suspended"] = trueValue
 	}
 

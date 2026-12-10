@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	jsonpatch "github.com/evanphx/json-patch/v5"
+	"github.com/fluxcd/pkg/apis/meta"
 	"github.com/fluxcd/pkg/ssa"
 	ssadiff "github.com/fluxcd/pkg/ssa/jsondiff"
 	"github.com/fluxcd/pkg/ssa/normalize"
@@ -332,7 +334,8 @@ func (k *Client) Delete(ctx context.Context, gvk schema.GroupVersionKind, name, 
 	return nil
 }
 
-// ToggleSuspension toggles the suspension of a Flux resource by updating the spec.suspend field.
+// ToggleSuspension updates spec.suspend or the resource's reconcile annotation.
+// Resuming an ArtifactGenerator also requests reconciliation in the same patch.
 func (k *Client) ToggleSuspension(ctx context.Context, gvk schema.GroupVersionKind, name, namespace string, suspend bool) error {
 	if strings.EqualFold(gvk.Group, fluxcdv1.GroupVersion.Group) {
 		val := fluxcdv1.EnabledValue
@@ -361,7 +364,19 @@ func (k *Client) ToggleSuspension(ctx context.Context, gvk schema.GroupVersionKi
 
 	patch := ctrlclient.MergeFrom(resource.DeepCopy())
 
-	if suspend {
+	if strings.EqualFold(gvk.Group, fluxcdv1.FluxSourceExtensionsGroup) && gvk.Kind == fluxcdv1.FluxArtifactGeneratorKind {
+		annotations := resource.GetAnnotations()
+		if annotations == nil {
+			annotations = make(map[string]string)
+		}
+		if suspend {
+			annotations[fluxcdv1.ArtifactGeneratorReconcileAnnotation] = fluxcdv1.DisabledValue
+		} else {
+			delete(annotations, fluxcdv1.ArtifactGeneratorReconcileAnnotation)
+			annotations[meta.ReconcileRequestAnnotation] = time.Now().Format(time.RFC3339Nano)
+		}
+		resource.SetAnnotations(annotations)
+	} else if suspend {
 		err := unstructured.SetNestedField(resource.Object, suspend, "spec", "suspend")
 		if err != nil {
 			return fmt.Errorf("unable to set suspend field: %w", err)

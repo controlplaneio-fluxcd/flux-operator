@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -227,8 +228,8 @@ func (h *Handler) annotateResource(ctx context.Context, gvk schema.GroupVersionK
 }
 
 // setSuspension sets the suspension state of a Flux resource.
-// For Flux Operator resources, it uses the reconcile annotation.
-// For Flux resources, it patches the spec.suspend field.
+// Flux Operator resources and ArtifactGenerators use their respective reconcile annotations.
+// Other Flux resources use the spec.suspend field.
 // When suspending, it sets the SuspendedBy annotation to track the user who performed the action.
 // When resuming, it removes the SuspendedBy annotation if present.
 func (h *Handler) setSuspension(ctx context.Context, gvk schema.GroupVersionKind,
@@ -279,7 +280,6 @@ func (h *Handler) setSuspension(ctx context.Context, gvk schema.GroupVersionKind
 		return resource, nil
 	}
 
-	// Handle Flux resources by patching the spec.suspend field.
 	resource := &unstructured.Unstructured{}
 	resource.SetGroupVersionKind(gvk)
 	resource.SetName(name)
@@ -297,7 +297,16 @@ func (h *Handler) setSuspension(ctx context.Context, gvk schema.GroupVersionKind
 			annotations = make(map[string]string)
 		}
 
-		if suspend {
+		if strings.EqualFold(gvk.Group, fluxcdv1.FluxSourceExtensionsGroup) && gvk.Kind == fluxcdv1.FluxArtifactGeneratorKind {
+			if suspend {
+				if fluxcdv1.IsArtifactGeneratorDisabled(gvk.Group, annotations) {
+					return nil
+				}
+				annotations[fluxcdv1.ArtifactGeneratorReconcileAnnotation] = fluxcdv1.DisabledValue
+			} else {
+				delete(annotations, fluxcdv1.ArtifactGeneratorReconcileAnnotation)
+			}
+		} else if suspend {
 			// Skip if already suspended to preserve the original SuspendedBy annotation.
 			alreadySuspended, _, _ := unstructured.NestedBool(resource.Object, "spec", "suspend")
 			if alreadySuspended {
@@ -306,9 +315,12 @@ func (h *Handler) setSuspension(ctx context.Context, gvk schema.GroupVersionKind
 			if err := unstructured.SetNestedField(resource.Object, suspend, "spec", "suspend"); err != nil {
 				return fmt.Errorf("unable to set suspend field: %w", err)
 			}
-			annotations[fluxcdv1.SuspendedByAnnotation] = user.Username(ctx)
 		} else {
 			unstructured.RemoveNestedField(resource.Object, "spec", "suspend")
+		}
+		if suspend {
+			annotations[fluxcdv1.SuspendedByAnnotation] = user.Username(ctx)
+		} else {
 			annotations[meta.ReconcileRequestAnnotation] = requestTime
 			delete(annotations, fluxcdv1.SuspendedByAnnotation)
 		}

@@ -7,12 +7,63 @@ import (
 	"context"
 	"testing"
 
+	"github.com/fluxcd/pkg/apis/meta"
 	. "github.com/onsi/gomega"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
 )
+
+// TestArtifactGeneratorSuspension checks the CLI round trip and status while suspended.
+func TestArtifactGeneratorSuspension(t *testing.T) {
+	g := NewWithT(t)
+	ctx := t.Context()
+	ns, err := testEnv.CreateNamespace(ctx, "test-suspend-gen")
+	g.Expect(err).NotTo(HaveOccurred())
+	obj := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "source.extensions.fluxcd.io/v1beta1",
+		"kind":       "ArtifactGenerator",
+		"metadata":   map[string]any{"name": "gen", "namespace": ns.Name},
+		"spec": map[string]any{
+			"sources": []any{map[string]any{"alias": "repo", "kind": "GitRepository", "name": "repo"}},
+			"artifacts": []any{map[string]any{
+				"name": "output", "copy": []any{map[string]any{"from": "@repo/**", "to": "@artifact/"}},
+			}},
+		},
+	}}
+	g.Expect(testClient.Create(ctx, obj)).To(Succeed())
+	defer testClient.Delete(ctx, obj)
+
+	key := client.ObjectKeyFromObject(obj)
+	kubeconfigArgs.Namespace = &ns.Name
+	output, err := executeCommand([]string{"suspend", "resource", "ArtifactGenerator/gen"})
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(output).To(ContainSubstring("Reconciliation suspended"))
+	g.Expect(testClient.Get(ctx, key, obj)).To(Succeed())
+	g.Expect(obj.GetAnnotations()).To(HaveKeyWithValue(fluxcdv1.ArtifactGeneratorReconcileAnnotation, fluxcdv1.DisabledValue))
+	_, found, err := unstructured.NestedFieldNoCopy(obj.Object, "spec", "suspend")
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(found).To(BeFalse())
+	_, err = isResourceReconciledFunc(testClient, obj, "")(ctx)
+	g.Expect(err).To(MatchError("Reconciliation is disabled for gen"))
+
+	kubeconfigArgs.Namespace = &ns.Name
+	output, err = executeCommand([]string{"get", "all", "--ready-status=Suspended"})
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(output).To(ContainSubstring(ns.Name + "/gen"))
+	g.Expect(output).To(ContainSubstring("Suspended"))
+
+	kubeconfigArgs.Namespace = &ns.Name
+	output, err = executeCommand([]string{"resume", "resource", "ArtifactGenerator/gen", "--wait=false"})
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(output).To(ContainSubstring("Reconciliation resumed"))
+	g.Expect(testClient.Get(ctx, key, obj)).To(Succeed())
+	g.Expect(obj.GetAnnotations()).NotTo(HaveKey(fluxcdv1.ArtifactGeneratorReconcileAnnotation))
+	g.Expect(obj.GetAnnotations()[meta.ReconcileRequestAnnotation]).NotTo(BeEmpty())
+}
 
 func TestSuspendResourceCmd(t *testing.T) {
 	tests := []struct {

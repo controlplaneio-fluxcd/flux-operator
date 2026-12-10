@@ -7,14 +7,49 @@ import (
 	"context"
 	"testing"
 
+	"github.com/fluxcd/pkg/apis/meta"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
 )
+
+// TestArtifactGeneratorSuspension verifies the suspend and resume patches against the real CRD.
+func TestArtifactGeneratorSuspension(t *testing.T) {
+	g := NewWithT(t)
+	ctx := t.Context()
+	obj := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "source.extensions.fluxcd.io/v1beta1",
+		"kind":       "ArtifactGenerator",
+		"metadata":   map[string]any{"name": "gen", "namespace": "default"},
+		"spec": map[string]any{
+			"sources": []any{map[string]any{"alias": "repo", "kind": "GitRepository", "name": "repo"}},
+			"artifacts": []any{map[string]any{
+				"name": "output", "copy": []any{map[string]any{"from": "@repo/**", "to": "@artifact/"}},
+			}},
+		},
+	}}
+	g.Expect(testClient.Client.Create(ctx, obj)).To(Succeed())
+	defer testClient.Client.Delete(ctx, obj)
+	key := client.ObjectKeyFromObject(obj)
+	gvk := obj.GroupVersionKind()
+	g.Expect(testClient.ToggleSuspension(ctx, gvk, key.Name, key.Namespace, true)).To(Succeed())
+	g.Expect(testClient.Client.Get(ctx, key, obj)).To(Succeed())
+	g.Expect(obj.GetAnnotations()).To(HaveKeyWithValue(fluxcdv1.ArtifactGeneratorReconcileAnnotation, fluxcdv1.DisabledValue))
+	_, found, err := unstructured.NestedFieldNoCopy(obj.Object, "spec", "suspend")
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(found).To(BeFalse())
+
+	g.Expect(testClient.ToggleSuspension(ctx, gvk, key.Name, key.Namespace, false)).To(Succeed())
+	g.Expect(testClient.Client.Get(ctx, key, obj)).To(Succeed())
+	g.Expect(obj.GetAnnotations()).NotTo(HaveKey(fluxcdv1.ArtifactGeneratorReconcileAnnotation))
+	g.Expect(obj.GetAnnotations()[meta.ReconcileRequestAnnotation]).NotTo(BeEmpty())
+}
 
 func TestAnnotateResource(t *testing.T) {
 	mockNamespace := &corev1.Namespace{

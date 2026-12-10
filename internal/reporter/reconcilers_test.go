@@ -10,8 +10,34 @@ import (
 	"github.com/fluxcd/pkg/apis/meta"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+
+	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
 )
+
+// TestGetReconcilersStatus_DisabledGenerator checks suspension takes precedence over a failure.
+func TestGetReconcilersStatus_DisabledGenerator(t *testing.T) {
+	g := NewWithT(t)
+	obj := makeObj(fluxcdv1.FluxArtifactGeneratorKind, "gen", "default")
+	obj.SetAPIVersion("source.extensions.fluxcd.io/v1beta1")
+	setCondition(obj, "False", "ReconciliationFailed", "error", "2025-01-01T00:00:00Z")
+	setAnnotation(obj, fluxcdv1.ArtifactGeneratorReconcileAnnotation, fluxcdv1.DisabledValue)
+	gvk := obj.GroupVersionKind()
+	scheme := runtime.NewScheme()
+	g.Expect(fluxcdv1.AddToScheme(scheme)).To(Succeed())
+	scheme.AddKnownTypeWithName(gvk, &unstructured.Unstructured{})
+	scheme.AddKnownTypeWithName(gvk.GroupVersion().WithKind(gvk.Kind+"List"), &unstructured.UnstructuredList{})
+	r := newTestReporter(scheme, &obj)
+	t.Cleanup(func() { ResetMetrics("FluxResource") })
+	stats, _, _, _, err := r.getReconcilersStatus(t.Context(), []metav1.GroupVersionKind{metav1.GroupVersionKind(gvk)})
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(stats).To(ContainElement(fluxcdv1.FluxReconcilerStatus{
+		APIVersion: obj.GetAPIVersion(), Kind: obj.GetKind(),
+		Stats: fluxcdv1.FluxReconcilerStats{Suspended: 1},
+	}))
+}
 
 func TestDependencyNotReady_NotCountedAsFailing(t *testing.T) {
 	g := NewWithT(t)

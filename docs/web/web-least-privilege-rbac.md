@@ -265,6 +265,12 @@ client for the supporting reads and the action itself. For artifact downloads,
 only the requested artifact is returned to the authorized user; data from other
 privileged reads is not exposed.
 
+For example, suspending an ArtifactGenerator sets its
+`source.extensions.fluxcd.io/reconcile` annotation to `disabled`. In
+`Impersonated` mode the user needs `suspend`, `get`, and `patch` on
+`artifactgenerators.source.extensions.fluxcd.io`. In `FineGrained` mode the
+user needs only `suspend` for the action; the backend reads and patches the resource.
+
 Pod deletion is a special case: its action verb, `delete`, is also the native
 Kubernetes verb. Granting that action therefore permits direct Pod deletion in
 either access mode.

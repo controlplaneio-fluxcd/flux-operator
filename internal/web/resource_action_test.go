@@ -11,9 +11,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/fluxcd/pkg/apis/meta"
 	. "github.com/onsi/gomega"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -269,6 +271,57 @@ func TestActionHandler_Reconcile_Success(t *testing.T) {
 	var updated fluxcdv1.ResourceSet
 	g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(resourceSet), &updated)).To(Succeed())
 	g.Expect(updated.Annotations).To(HaveKey("reconcile.fluxcd.io/requestedAt"))
+}
+
+// TestActionHandler_ArtifactGeneratorSuspension checks attribution across suspend, repeated suspend, and resume.
+func TestActionHandler_ArtifactGeneratorSuspension(t *testing.T) {
+	g := NewWithT(t)
+	obj := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "source.extensions.fluxcd.io/v1beta1",
+		"kind":       "ArtifactGenerator",
+		"metadata":   map[string]any{"name": "gen", "namespace": "default"},
+		"spec": map[string]any{
+			"sources": []any{map[string]any{"alias": "repo", "kind": "GitRepository", "name": "repo"}},
+			"artifacts": []any{map[string]any{
+				"name": "output", "copy": []any{map[string]any{"from": "@repo/**", "to": "@artifact/"}},
+			}},
+		},
+	}}
+	g.Expect(testClient.Create(ctx, obj)).To(Succeed())
+	defer testClient.Delete(ctx, obj)
+
+	handler := &Handler{conf: oauthConfig(), kubeClient: kubeClient}
+	key := client.ObjectKeyFromObject(obj)
+	act := func(action string) {
+		t.Helper()
+		body, err := json.Marshal(ActionRequest{
+			Kind: obj.GetKind(), Name: key.Name, Namespace: key.Namespace, Action: action,
+		})
+		g.Expect(err).NotTo(HaveOccurred())
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/resource/action", bytes.NewReader(body))
+		rec := httptest.NewRecorder()
+		handler.ActionHandler(rec, req)
+		g.Expect(rec.Code).To(Equal(http.StatusOK), rec.Body.String())
+		g.Expect(testClient.Get(ctx, key, obj)).To(Succeed())
+	}
+	act("suspend")
+	g.Expect(obj.GetAnnotations()).To(HaveKeyWithValue(fluxcdv1.ArtifactGeneratorReconcileAnnotation, fluxcdv1.DisabledValue))
+	g.Expect(obj.GetAnnotations()).To(HaveKeyWithValue(fluxcdv1.SuspendedByAnnotation, user.Username(ctx)))
+	_, found, err := unstructured.NestedFieldNoCopy(obj.Object, "spec", "suspend")
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(found).To(BeFalse())
+
+	obj.SetAnnotations(map[string]string{
+		fluxcdv1.ArtifactGeneratorReconcileAnnotation: "Disabled",
+		fluxcdv1.SuspendedByAnnotation:                "original-user",
+	})
+	g.Expect(testClient.Update(ctx, obj)).To(Succeed())
+	act("suspend")
+	g.Expect(obj.GetAnnotations()).To(HaveKeyWithValue(fluxcdv1.SuspendedByAnnotation, "original-user"))
+	act("resume")
+	g.Expect(obj.GetAnnotations()).NotTo(HaveKey(fluxcdv1.ArtifactGeneratorReconcileAnnotation))
+	g.Expect(obj.GetAnnotations()).NotTo(HaveKey(fluxcdv1.SuspendedByAnnotation))
+	g.Expect(obj.GetAnnotations()[meta.ReconcileRequestAnnotation]).NotTo(BeEmpty())
 }
 
 func TestActionHandler_Suspend_Success(t *testing.T) {
