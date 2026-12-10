@@ -76,7 +76,7 @@ The field index for each CRD is `assets/schemas/<kind>-<group>-<version>.fields.
 | Flux CLI and plugins: `flux schema` discover/validate/extract, local rendering with `flux build` and `flux operator build`, overlay debugging | `references/flux-cli.md` |
 | Terraform bootstrap of Flux Operator | `references/terraform-bootstrap.md` |
 | Web UI, dashboard, SSO, OIDC, Dex, Keycloak, Entra ID, RBAC | `references/web-ui.md` |
-| MCP Server, AI assistant integration, in-cluster deployment | `references/mcp-server.md` |
+| MCP Server setup and flags, read-only mode, in-cluster deployment, MCP tool names, AI assistant integration | `references/mcp-server.md` |
 
 ## Ordering and Reactivity
 

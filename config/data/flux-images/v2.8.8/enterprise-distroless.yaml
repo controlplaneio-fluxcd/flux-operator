@@ -1,22 +1,22 @@
 images:
   - name: ghcr.io/controlplaneio-fluxcd/distroless/source-controller
     newTag: v1.8.5
-    digest: sha256:51862ccded3e1447e2c8a7293fd7bc8f032430ba5328efbefd550910f5520143
+    digest: sha256:9e6affbf526c0f08f55330e0d0b4b59f0f26aebb54e3debcf89ae02e3b291762
   - name: ghcr.io/controlplaneio-fluxcd/distroless/kustomize-controller
     newTag: v1.8.5
-    digest: sha256:f2dc53bdfd57a48a1dd4054e3b0a8201276224cde251e5dcf8d672ffb3525ff5
+    digest: sha256:d08ea6257113f9d7dce2916f713fc059184f7296bbbf8a6363b2c66402dd76d0
   - name: ghcr.io/controlplaneio-fluxcd/distroless/helm-controller
     newTag: v1.5.5
-    digest: sha256:05faa7a56131660d65e6632a9176b5c68d507f06068695ee297a5068c33fb603
+    digest: sha256:164ac68b8e428f9d81f2ce6fa712610b9c72de2beac6cdc41ae3a20ff81f1294
   - name: ghcr.io/controlplaneio-fluxcd/distroless/notification-controller
     newTag: v1.8.4
-    digest: sha256:d814aafa5a12a87cba79d3ca48438acefe7d4ef3a55b2e8abb46b04237b4ed20
+    digest: sha256:05db99430f98f0b9bd6a5bcb35b7bc5b50097029227f1f0667142d13da564aa7
   - name: ghcr.io/controlplaneio-fluxcd/distroless/image-reflector-controller
     newTag: v1.1.2
-    digest: sha256:70cacc3f82e2def461dc0abaabfbb65ff9c6a49d9789b10af440e618ef3c8402
+    digest: sha256:8d19f03d247c1bd9eee3da61e1917fe15928e79b420a22c80cd6fa2280e4f91a
   - name: ghcr.io/controlplaneio-fluxcd/distroless/image-automation-controller
     newTag: v1.1.4
-    digest: sha256:245ff9187969f113a1b688414f7db93e3a31cb7f6138eec448d300fb55d2fb18
+    digest: sha256:2183afff7408e7569b49502ff377b871b875c13a739ffd5bd5f57fa5eb9257fc
   - name: ghcr.io/controlplaneio-fluxcd/distroless/source-watcher
     newTag: v2.1.1
-    digest: sha256:bbce0731c425b6d38ecbdfe9b2c8569dc31ccad52d150d08efe045b86b9a6c4c
+    digest: sha256:7204d8133aa004c67c4d161ccadfa8c18d11ca2538decc7aff598a9e8c9a8c4a

@@ -19,7 +19,8 @@
 # reference them, not on their own. A base referenced only by excluded
 # overlays is skipped.
 # With --helm-charts, Helm charts are rendered with 'helm template' using
-# their default values and the output is validated as well.
+# their default values and the output is validated as well. Library charts
+# are skipped.
 # With --envsubst, flux-schema substitutes variables in standalone manifests
 # and rendered kustomize overlays before validation. The dotenv file is read
 # literally (no quote stripping, no $ expansion, no process environment),
@@ -60,6 +61,7 @@ set -o pipefail
 
 # track validation and build failures
 errors=0
+validated_units=0
 
 # running tally of resources across every flux-schema invocation, parsed
 # in-memory from each run's "Summary:" line.
@@ -315,7 +317,9 @@ resolve_envsubst() {
   envsubst_flags=("--envsubst-file=$envsubst_file")
 }
 
-# Normalize a path by stripping leading "./" for consistent comparisons
+# Normalize a path by stripping leading "./" for consistent comparisons.
+# The result is returned in REPLY rather than printed, so callers avoid a
+# subshell per call in the per-file exclusion loops.
 normalize_path() {
   local p="$1"
   while [[ "$p" == ./* ]]; do
@@ -325,7 +329,7 @@ normalize_path() {
   if [[ "$p" == "" ]]; then
     p="."
   fi
-  echo "$p"
+  REPLY="$p"
 }
 
 # Create the parent directory and truncate the bundle file when
@@ -341,18 +345,25 @@ init_bundle() {
   fi
 }
 
+# Parent directory of a path found under root_dir. Sets REPLY.
+parent_dir() {
+  REPLY="${1%/*}"
+  while [[ "$REPLY" == ?*/ ]]; do REPLY="${REPLY%/}"; done
+  REPLY="${REPLY:-/}"
+}
+
 # Path relative to root_dir, used in bundle provenance comments to match
-# the root-relative paths emitted by 'flux-schema discover'
+# the root-relative paths emitted by 'flux-schema discover'. Sets REPLY.
 rel_path() {
   local p r
-  p="$(normalize_path "$1")"
-  r="$(normalize_path "$root_dir")"
+  normalize_path "$1"; p="$REPLY"
+  normalize_path "$root_dir"; r="$REPLY"
   if [[ "$p" == "$r" ]]; then
     p="."
   elif [[ "$r" != "." && "$p" == "$r"/* ]]; then
     p="${p#"$r"/}"
   fi
-  echo "$p"
+  REPLY="$p"
 }
 
 # Append a unit to the bundle file: a document separator, a provenance
@@ -366,29 +377,36 @@ bundle_append() {
   {
     echo "---"
     echo "# === $1 ==="
-    cat
+    awk 1
   } >> "$bundle_file"
+}
+
+# Normalize directory lists for comparisons, retaining the original paths for output.
+normalize_dirs() {
+  local dir
+  normalized_dirs=()
+  for dir in "$@"; do
+    normalize_path "$dir"
+    normalized_dirs+=("$REPLY")
+  done
+}
+
+# Both paths are normalized. "." contains every relative path that does
+# not leave the current directory.
+is_under() {
+  if [[ "$2" == "." ]]; then
+    [[ "$1" != /* && "$1" != ".." && "$1" != ../* ]]
+  else
+    [[ "$1" == "$2" || "$1" == "$2"/* ]]
+  fi
 }
 
 # Check if a path is under a user-excluded, auto-skipped, or kustomize directory
 is_excluded_dir() {
-  local path dir d
-  path="$(normalize_path "$1")"
-  for dir in "${exclude_dirs[@]}"; do
-    d="$(normalize_path "$dir")"
-    if [[ "$path" == "$d"/* || "$path" == "$d" ]]; then
-      return 0
-    fi
-  done
-  for dir in "${auto_skip_dirs[@]}"; do
-    d="$(normalize_path "$dir")"
-    if [[ "$path" == "$d"/* || "$path" == "$d" ]]; then
-      return 0
-    fi
-  done
-  for dir in "${kustomize_dirs[@]}"; do
-    d="$(normalize_path "$dir")"
-    if [[ "$path" == "$d"/* || "$path" == "$d" ]]; then
+  local dir
+  normalize_path "$1"
+  for dir in "${normalized_exclude_dirs[@]}" "${normalized_auto_skip_dirs[@]}" "${normalized_kustomize_dirs[@]}"; do
+    if is_under "$REPLY" "$dir"; then
       return 0
     fi
   done
@@ -397,11 +415,10 @@ is_excluded_dir() {
 
 # Check if a path is under a user-excluded directory only
 is_user_excluded_dir() {
-  local path dir d
-  path="$(normalize_path "$1")"
-  for dir in "${exclude_dirs[@]}"; do
-    d="$(normalize_path "$dir")"
-    if [[ "$path" == "$d"/* || "$path" == "$d" ]]; then
+  local dir
+  normalize_path "$1"
+  for dir in "${normalized_exclude_dirs[@]}"; do
+    if is_under "$REPLY" "$dir"; then
       return 0
     fi
   done
@@ -412,24 +429,35 @@ is_user_excluded_dir() {
 # (e.g. a dependency under the parent's charts/ directory); such charts
 # are rendered as part of their parent and must not be templated standalone
 is_nested_chart_dir() {
-  local path dir d
-  path="$(normalize_path "$1")"
-  for dir in "${helm_chart_dirs[@]}"; do
-    d="$(normalize_path "$dir")"
-    if [[ "$path" != "$d" && "$path" == "$d"/* ]]; then
+  local dir
+  normalize_path "$1"
+  for dir in "${normalized_helm_chart_dirs[@]}"; do
+    if [[ "$REPLY" != "$dir" ]] && is_under "$REPLY" "$dir"; then
       return 0
     fi
   done
   return 1
 }
 
+# Check if a chart directory's Chart.yaml declares 'type: library'
+is_library_chart() {
+  local line re="^type:[[:space:]]*[\"']?library[\"']?[[:space:]]*$"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%%#*}"
+    line="${line%$'\r'}"
+    if [[ "$line" =~ $re ]]; then
+      return 0
+    fi
+  done < "$1/$helm_config"
+  return 1
+}
+
 # Check if a path is under a user-excluded or auto-skipped directory (but not kustomize dirs)
 is_non_kustomize_excluded_dir() {
-  local path dir d
-  path="$(normalize_path "$1")"
-  for dir in "${exclude_dirs[@]}" "${auto_skip_dirs[@]}"; do
-    d="$(normalize_path "$dir")"
-    if [[ "$path" == "$d"/* || "$path" == "$d" ]]; then
+  local dir
+  normalize_path "$1"
+  for dir in "${normalized_exclude_dirs[@]}" "${normalized_auto_skip_dirs[@]}"; do
+    if is_under "$REPLY" "$dir"; then
       return 0
     fi
   done
@@ -440,17 +468,20 @@ is_non_kustomize_excluded_dir() {
 detect_excluded_dirs() {
   local file
   while IFS= read -r -d $'\0' file; do
-    auto_skip_dirs+=("$(dirname "$file")")
-  done < <(find "$root_dir" -mindepth 1 -name '.*' -prune -o -type f -name '*.tf' -print0 | LC_ALL=C sort -z)
+    parent_dir "$file"
+    auto_skip_dirs+=("$REPLY")
+  done < <(find -H "$root_dir" -mindepth 1 -name '.*' -prune -o -type f -name '*.tf' -print0 | LC_ALL=C sort -z)
 
   while IFS= read -r -d $'\0' file; do
-    auto_skip_dirs+=("$(dirname "$file")")
-    helm_chart_dirs+=("$(dirname "$file")")
-  done < <(find "$root_dir" -mindepth 1 -name '.*' -prune -o -type f -name "$helm_config" -print0 | LC_ALL=C sort -z)
+    parent_dir "$file"
+    auto_skip_dirs+=("$REPLY")
+    helm_chart_dirs+=("$REPLY")
+  done < <(find -H "$root_dir" -mindepth 1 -name '.*' -prune -o -type f -name "$helm_config" -print0 | LC_ALL=C sort -z)
 
   while IFS= read -r -d $'\0' file; do
-    kustomize_dirs+=("$(dirname "$file")")
-  done < <(find "$root_dir" -mindepth 1 -name '.*' -prune -o -type f "${kustomize_config[@]}" -print0 | LC_ALL=C sort -z)
+    parent_dir "$file"
+    kustomize_dirs+=("$REPLY")
+  done < <(find -H "$root_dir" -mindepth 1 -name '.*' -prune -o -type f "${kustomize_config[@]}" -print0 | LC_ALL=C sort -z)
 }
 
 # Collect the kustomize bases and components found by 'flux-schema discover'
@@ -479,7 +510,7 @@ detect_kustomize_refs() {
 # another kustomization; sets kustomize_ref_type on a match
 is_kustomize_ref_dir() {
   local path i
-  path="$(rel_path "$1")"
+  rel_path "$1"; path="$REPLY"
   for i in "${!kustomize_ref_dirs[@]}"; do
     if [[ "$path" == "${kustomize_ref_dirs[$i]}" ]]; then
       kustomize_ref_type="${kustomize_ref_types[$i]}"
@@ -501,9 +532,9 @@ accumulate_summary() {
 
 validate_kubernetes_manifests() {
   echo "INFO - Validating Kubernetes manifests"
-  local files=() output dir build_output file
+  local files=() output dir build_output file rel
   while IFS= read -r -d $'\0' file; do
-    dir="$(dirname "$file")"
+    parent_dir "$file"; dir="$REPLY"
     if is_excluded_dir "$dir"; then
       continue
     fi
@@ -511,22 +542,24 @@ validate_kubernetes_manifests() {
       continue
     fi
     files+=("$file")
-  done < <(find "$root_dir" -mindepth 1 -name '.*' -prune -o -type f \( -name '*.yaml' -o -name '*.yml' \) -print0 | LC_ALL=C sort -z)
+  done < <(find -H "$root_dir" -mindepth 1 -name '.*' -prune -o -type f \( -name '*.yaml' -o -name '*.yml' \) -print0 | LC_ALL=C sort -z)
   if [[ ${#files[@]} -gt 0 ]]; then
+    validated_units=$((validated_units + 1))
     if [[ -n "$bundle_file" ]]; then
       for file in "${files[@]}"; do
+        rel_path "$file"; rel="$REPLY"
         if [[ -n "$envsubst_file" ]]; then
           # substitution errors are reported by validate below
           if ! build_output="$("${flux_schema_cmd[@]}" build "${envsubst_flags[@]}" "$file" 2>/dev/null)"; then
-            bundle_append "file: $(rel_path "$file") (envsubst failed)" < /dev/null
+            bundle_append "file: $rel (envsubst failed)" < /dev/null
             continue
           fi
           # drop the leading document separator, bundle_append writes its own
-          sed '1d' <<< "$build_output" | bundle_append "file: $(rel_path "$file")"
+          { IFS= read -r _; bundle_append "file: $rel"; } <<< "$build_output"
         else
           # SC2094: $file is never the bundle file (filtered above via -ef)
           # shellcheck disable=SC2094
-          bundle_append "file: $(rel_path "$file")" < "$file"
+          bundle_append "file: $rel" < "$file"
         fi
       done
     fi
@@ -541,9 +574,9 @@ validate_kubernetes_manifests() {
 }
 
 validate_kustomize_overlays() {
-  local overlay build_output output dir file
+  local overlay build_output output dir file rel
   while IFS= read -r -d $'\0' file; do
-    dir="$(dirname "$file")"
+    parent_dir "$file"; dir="$REPLY"
     if is_non_kustomize_excluded_dir "$dir"; then
       continue
     fi
@@ -553,6 +586,7 @@ validate_kustomize_overlays() {
       continue
     fi
     echo "INFO - Validating kustomize overlay $overlay"
+    validated_units=$((validated_units + 1))
     if ! output="$("${flux_schema_cmd[@]}" validate "${flux_schema_flags[@]}" "${envsubst_flags[@]}" "$overlay" 2>&1)"; then
       errors=$((errors + 1))
     fi
@@ -560,33 +594,40 @@ validate_kustomize_overlays() {
     accumulate_summary "$output"
     # build errors are reported by validate above
     if [[ -n "$bundle_file" ]]; then
+      rel_path "$overlay"; rel="$REPLY"
       if ! build_output="$("${flux_schema_cmd[@]}" build "${envsubst_flags[@]}" "$overlay" 2>/dev/null)"; then
-        bundle_append "kustomize-overlay: $(rel_path "$overlay") (build failed)" < /dev/null
+        bundle_append "kustomize-overlay: $rel (build failed)" < /dev/null
       else
         # drop the leading document separator, bundle_append writes its own
-        sed '1d' <<< "$build_output" | bundle_append "kustomize-overlay: $(rel_path "$overlay")"
+        { IFS= read -r _; bundle_append "kustomize-overlay: $rel"; } <<< "$build_output"
       fi
     fi
-  done < <(find "$root_dir" -mindepth 1 -name '.*' -prune -o -type f "${kustomize_config[@]}" -print0 | LC_ALL=C sort -z)
+  done < <(find -H "$root_dir" -mindepth 1 -name '.*' -prune -o -type f "${kustomize_config[@]}" -print0 | LC_ALL=C sort -z)
 }
 
 validate_helm_charts() {
   if [[ "$build_helm_charts" != true ]]; then
     return 0
   fi
-  local chart build_output output
+  local chart build_output output rel
   for chart in "${helm_chart_dirs[@]}"; do
     if is_user_excluded_dir "$chart" || is_nested_chart_dir "$chart"; then
       continue
     fi
+    if is_library_chart "$chart"; then
+      echo "INFO - Skipping helm library chart $chart"
+      continue
+    fi
     echo "INFO - Validating helm chart $chart"
+    rel_path "$chart"; rel="$REPLY"
     if ! build_output=$(helm template "$chart" "${helm_flags[@]}"); then
       echo "ERROR - helm template failed for $chart" >&2
-      bundle_append "helm-chart: $(rel_path "$chart") (build failed)" < /dev/null
+      bundle_append "helm-chart: $rel (build failed)" < /dev/null
       errors=$((errors + 1))
       continue
     fi
-    [[ -n "$bundle_file" ]] && bundle_append "helm-chart: $(rel_path "$chart")" <<< "$build_output"
+    [[ -n "$bundle_file" ]] && bundle_append "helm-chart: $rel" <<< "$build_output"
+    validated_units=$((validated_units + 1))
     if ! output="$(printf '%s\n' "$build_output" | \
       "${flux_schema_cmd[@]}" validate "${flux_schema_flags[@]}" 2>&1)"; then
       errors=$((errors + 1))
@@ -618,17 +659,28 @@ report_results() {
     fi
     exit 1
   fi
-  echo "INFO - All validations passed${tally}"
+  # Text summaries tell whether any resource was found; with another
+  # output format only the number of validated units is known.
+  if [[ $validated_units -eq 0 ]] ||
+    [[ $summaries_parsed -gt 0 && $((valid_count + invalid_count + skipped_count)) -eq 0 ]]; then
+    echo "WARNING - Nothing to validate under $root_dir" >&2
+  else
+    echo "INFO - All validations passed${tally}"
+  fi
 }
 
 # Main
 parse_args "$@"
+normalize_dirs "${exclude_dirs[@]}"; normalized_exclude_dirs=("${normalized_dirs[@]}")
 check_prerequisites
 resolve_flux_schema
 resolve_config
 resolve_envsubst
 init_bundle
 detect_excluded_dirs
+normalize_dirs "${auto_skip_dirs[@]}"; normalized_auto_skip_dirs=("${normalized_dirs[@]}")
+normalize_dirs "${kustomize_dirs[@]}"; normalized_kustomize_dirs=("${normalized_dirs[@]}")
+normalize_dirs "${helm_chart_dirs[@]}"; normalized_helm_chart_dirs=("${normalized_dirs[@]}")
 detect_kustomize_refs
 validate_kubernetes_manifests
 validate_kustomize_overlays
