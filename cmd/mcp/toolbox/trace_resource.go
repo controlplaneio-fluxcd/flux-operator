@@ -4,11 +4,9 @@
 package toolbox
 
 import (
-	"bytes"
 	"context"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	yamlv3 "go.yaml.in/yaml/v3"
 
 	"github.com/controlplaneio-fluxcd/flux-operator/cmd/mcp/k8s"
 )
@@ -67,25 +65,5 @@ func (m *Manager) HandleTraceKubernetesResource(ctx context.Context, request *mc
 		return NewToolResultError(err.Error())
 	}
 
-	data, err := marshalTraceResult(result)
-	if err != nil {
-		return NewToolResultErrorFromErr("Failed marshalling data", err)
-	}
-
-	return NewToolResultText(data)
-}
-
-// marshalTraceResult renders the trace result as YAML,
-// preserving the field order the structs declare.
-func marshalTraceResult(result *k8s.TraceResult) (string, error) {
-	var buf bytes.Buffer
-	encoder := yamlv3.NewEncoder(&buf)
-	encoder.SetIndent(2)
-	if err := encoder.Encode(result); err != nil {
-		return "", err
-	}
-	if err := encoder.Close(); err != nil {
-		return "", err
-	}
-	return buf.String(), nil
+	return NewToolResultYAML(result)
 }

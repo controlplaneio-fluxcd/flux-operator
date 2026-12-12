@@ -49,6 +49,20 @@ func TestClosePathMatches(t *testing.T) {
 	g.Expect(idx.ClosePathMatches("/")).To(HaveLen(5))
 }
 
+func TestClosePathMatchesWorkLimit(t *testing.T) {
+	g := NewWithT(t)
+	filler := strings.Repeat("y", 1000)
+	paths := make([]string, 0, 20002)
+	paths = append(paths, "targat")
+	for range 20000 {
+		paths = append(paths, filler)
+	}
+	paths = append(paths, "targut")
+	// Paths past the work limit rank by substring and path only.
+	g.Expect(ClosePathMatches("target", paths, 2)).To(Equal([]string{"targat", filler}))
+	g.Expect(ClosePathMatches("targut", paths, 1)).To(Equal([]string{"targut"}))
+}
+
 func TestClosePathMatchesRanksSubstringsFirst(t *testing.T) {
 	g := NewWithT(t)
 	idx := newTestIndex(

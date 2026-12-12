@@ -143,6 +143,55 @@ source:
 
 When no Flux ownership labels are found, the result reports `unmanaged: true`.
 
+### list_flux_artifact_files
+
+Lists the files and directories in the artifact of a Flux source, or of the source a
+Kustomization or HelmRelease consumes. Both artifact tools are available **only when
+the MCP server runs in-cluster**. Each call reads the source with the MCP Kubernetes
+identity and downloads its current `status.artifact.url` over plain HTTP. HTTPS and
+mTLS-only artifact servers are not supported. The archive is unpacked in memory;
+downloads are limited to 50 MiB and uncompressed archives to 100 MiB. At most two
+artifact tool calls run at once; others wait for a free slot within the server timeout.
+
+- `kind`, `namespace`, `name` (required for both tools): identify a GitRepository,
+  OCIRepository, Bucket, HelmChart, ExternalArtifact, Kustomization or HelmRelease.
+  Kinds are case-insensitive. For a HelmRepository, request the HelmChart or HelmRelease.
+- `path`: directory relative to the archive root. Defaults to the Kustomization's
+  `spec.path`, otherwise the root. Set `path: .` to list the root explicitly.
+- `recursive`: list every file below `path`. Defaults to false, listing immediate
+  children with directories first and a descendant file count for each directory.
+- `pattern`: doublestar glob relative to `path`, e.g. `*.yaml`. Use `recursive: true`
+  for patterns containing `/` or `**`, such as `**/values*.yaml`.
+- `limit`: 1–500 entries, default 100. `entriesTotal` counts all matches before the limit.
+
+The YAML result identifies the consumer (if any), the resolved source and the artifact
+revision, followed by the listing. Kustomizations resolve through `spec.sourceRef`;
+HelmReleases resolve through `spec.chartRef` or their generated chart in `status.helmChart`.
+OCI sources report their origin metadata. HelmChart and ExternalArtifact sources report
+their upstreams when available.
+
+### read_flux_artifact_files
+
+Reads or searches files in the same in-cluster, plain-HTTP artifacts.
+Provide `kind`, `namespace` and `name` as above, plus:
+
+- `paths`: file paths or doublestar globs relative to the artifact root, even for a
+  Kustomization. Required unless `grep` is set; at most 100.
+- `start_line`, `end_line`: inclusive, 1-based range for a single literal path without
+  `grep`. An omitted bound defaults to the first or last line.
+- `grep`: case-insensitive RE2 expression matched line by line. Without `paths`, searches
+  every text file. `context` sets surrounding lines (0–20, default 2).
+- `max_bytes`: content bytes per file (1–32768, default 32768). The response is limited
+  to about 32768 bytes of content and file entries; the first file is cut to fit, and the
+  files after it that do not fit are left out. `omitted` lists the first 100 files left
+  out, and `omittedTotal` counts them all when there are more.
+
+Whole files return `content` with CRLF normalized to LF. Line ranges (`excerpt`) and
+search results (`matches`) prefix each line with its number and `:` or `-` (context),
+then a tab. `--` separates match groups. A truncated file reports `lastLine`; resume a
+whole file or a range with `start_line: lastLine + 1`, or narrow a search with `paths`. Binary files and symlinks return metadata only.
+`unmatched` reports missing selectors, with suggested paths for the first five.
+
 ### get_kubernetes_logs
 
 Retrieves timestamped logs for workloads, allowing AI Agents to analyze

@@ -4,6 +4,7 @@
 package docindex
 
 import (
+	"math"
 	"sort"
 	"strings"
 )
@@ -51,7 +52,21 @@ func (idx *Index) ClosePathMatches(input string) []string {
 	if idx == nil {
 		return nil
 	}
-	needle := []rune(NormalizePath(input))
+	paths := make([]string, 0, len(idx.docs))
+	for _, doc := range idx.docs {
+		paths = append(paths, doc.Path)
+	}
+	return ClosePathMatches(NormalizePath(input), paths, 5)
+}
+
+// closePathMatchWork bounds the edit-distance cells computed by one ClosePathMatches call.
+const closePathMatchWork = 20_000_000
+
+// ClosePathMatches ranks candidate paths by substring and edit distance, breaking ties by path.
+// Paths are compared on their first 300 runes. Once the edit-distance work reaches
+// closePathMatchWork, the remaining paths rank by substring and path only.
+func ClosePathMatches(input string, paths []string, limit int) []string {
+	needle := []rune(input)
 	if len(needle) > 300 {
 		needle = needle[:300]
 	}
@@ -62,12 +77,22 @@ func (idx *Index) ClosePathMatches(input string) []string {
 		distance int
 		includes bool
 	}
-	candidates := make([]candidate, 0, len(idx.docs))
-	for _, doc := range idx.docs {
+	candidates := make([]candidate, 0, len(paths))
+	work := 0
+	for _, path := range paths {
+		distance := math.MaxInt
+		if work < closePathMatchWork {
+			compared := []rune(path)
+			if len(compared) > 300 {
+				compared = compared[:300]
+			}
+			work += (len(needle) + 1) * (len(compared) + 1)
+			distance = levenshteinDistance(needleText, string(compared))
+		}
 		candidates = append(candidates, candidate{
-			path:     doc.Path,
-			distance: levenshteinDistance(needleText, doc.Path),
-			includes: strings.Contains(doc.Path, substring),
+			path:     path,
+			distance: distance,
+			includes: strings.Contains(path, substring),
 		})
 	}
 	sort.Slice(candidates, func(i, j int) bool {
@@ -79,7 +104,7 @@ func (idx *Index) ClosePathMatches(input string) []string {
 		}
 		return candidates[i].path < candidates[j].path
 	})
-	limit := min(5, len(candidates))
+	limit = min(limit, len(candidates))
 	matches := make([]string, limit)
 	for i := range limit {
 		matches[i] = candidates[i].path
