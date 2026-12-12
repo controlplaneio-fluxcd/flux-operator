@@ -6,12 +6,13 @@ package toolbox
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"reflect"
 	"time"
 
+	fluxspiffe "github.com/fluxcd/pkg/spiffe"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/controlplaneio-fluxcd/flux-operator/cmd/mcp/k8s"
 	"github.com/controlplaneio-fluxcd/flux-operator/internal/artifact"
@@ -40,31 +41,56 @@ const artifactConcurrency = 2
 // Manager manages Kubernetes configurations and operations,
 // providing MCP tools for context handling and resource management.
 type Manager struct {
-	artifactClient *http.Client
-	artifactSlots  chan struct{}
-	kubeconfig     *k8s.KubeConfig
-	kubeClient     *k8s.ClientFactory
-	timeout        time.Duration
-	maskSecrets    bool
-	readOnly       bool
-	localFiles     bool
+	artifactFetcher   *artifact.Fetcher
+	artifactTLSSource fluxspiffe.TLSSource
+	artifactClient    ctrlclient.Client
+	artifactSlots     chan struct{}
+	kubeconfig        *k8s.KubeConfig
+	kubeClient        *k8s.ClientFactory
+	timeout           time.Duration
+	maskSecrets       bool
+	readOnly          bool
+	localFiles        bool
+}
+
+// ManagerOption configures a Manager.
+type ManagerOption func(*Manager)
+
+// WithArtifactTLSSource sets the SPIFFE Workload API source used to fetch
+// artifacts with mTLS when the FluxInstance applies it.
+func WithArtifactTLSSource(source fluxspiffe.TLSSource) ManagerOption {
+	return func(m *Manager) {
+		m.artifactTLSSource = source
+	}
+}
+
+// WithArtifactClient sets the client used to resolve the SPIFFE peers of the
+// artifact servers from the FluxInstance.
+func WithArtifactClient(client ctrlclient.Client) ManagerOption {
+	return func(m *Manager) {
+		m.artifactClient = client
+	}
 }
 
 // NewManager initializes and returns a new Manager instance
 // with the provided configuration and settings.
 func NewManager(kubeClient *k8s.ClientFactory, timeout time.Duration,
-	maskSecrets bool, readOnly bool, localFiles bool) *Manager {
+	maskSecrets bool, readOnly bool, localFiles bool, opts ...ManagerOption) *Manager {
 
-	return &Manager{
-		artifactClient: artifact.NewHTTPClient(timeout),
-		artifactSlots:  make(chan struct{}, artifactConcurrency),
-		kubeconfig:     k8s.NewKubeConfig(),
-		kubeClient:     kubeClient,
-		timeout:        timeout,
-		maskSecrets:    maskSecrets,
-		readOnly:       readOnly,
-		localFiles:     localFiles,
+	m := &Manager{
+		artifactSlots: make(chan struct{}, artifactConcurrency),
+		kubeconfig:    k8s.NewKubeConfig(),
+		kubeClient:    kubeClient,
+		timeout:       timeout,
+		maskSecrets:   maskSecrets,
+		readOnly:      readOnly,
+		localFiles:    localFiles,
 	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	m.artifactFetcher = artifact.NewFetcher(artifact.NewHTTPClient(timeout), m.artifactTLSSource, m.artifactClient)
+	return m
 }
 
 // acquireArtifactSlot waits for capacity and returns the release function.

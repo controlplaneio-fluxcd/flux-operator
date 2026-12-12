@@ -17,7 +17,6 @@ import (
 
 	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
 	"github.com/controlplaneio-fluxcd/flux-operator/internal/artifact"
-	"github.com/controlplaneio-fluxcd/flux-operator/internal/web/kubeclient"
 	"github.com/controlplaneio-fluxcd/flux-operator/internal/web/user"
 )
 
@@ -123,7 +122,7 @@ func (h *Handler) DownloadHandler(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	body, size, err := h.artifactFetcher.Fetch(ctx, h.kubeClient.GetClient(ctx, kubeclient.WithPrivileges()), artifactURL, artifact.MaxSize)
+	body, size, err := h.artifactFetcher.Fetch(ctx, artifactURL, artifact.MaxSize)
 	if err != nil {
 		log.FromContext(ctx).Error(err, "failed to download artifact", "kind", kind, "namespace", namespace, "name", name, "url", artifactURL)
 		switch {

@@ -31,14 +31,15 @@ func TestFetchSizeAndStatus(t *testing.T) {
 	}))
 	defer server.Close()
 	g := NewWithT(t)
-	body, size, err := Fetch(t.Context(), server.Client(), server.URL, 4)
+	fetcher := NewFetcher(server.Client(), nil, nil)
+	body, size, err := fetcher.Fetch(t.Context(), server.URL, 4)
 	g.Expect(err).To(MatchError(ContainSubstring(ErrTooLarge.Error())))
 	g.Expect(body).To(BeNil())
 	g.Expect(size).To(Equal(int64(5)))
-	_, _, err = Fetch(t.Context(), server.Client(), server.URL+"/missing", 5)
+	_, _, err = fetcher.Fetch(t.Context(), server.URL+"/missing", 5)
 	g.Expect(err).To(MatchError(ContainSubstring("404")))
 	for _, limit := range []int64{4, 5, 6} {
-		body, size, err = Fetch(t.Context(), server.Client(), server.URL+"/chunked", limit)
+		body, size, err = fetcher.Fetch(t.Context(), server.URL+"/chunked", limit)
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(size).To(Equal(int64(-1)))
 		data, err := io.ReadAll(body)
@@ -59,7 +60,7 @@ func TestFetcherSelectsTransport(t *testing.T) {
 	defer plain.Close()
 	secure := httptest.NewTLSServer(handler)
 	defer secure.Close()
-	for _, mode := range []string{"no instance", "disabled", "missing source", "rewrite"} {
+	for _, mode := range []string{"no instance", "disabled", "source nil ignores instance", "rewrite"} {
 		t.Run(mode, func(t *testing.T) {
 			g := NewWithT(t)
 			scheme := runtime.NewScheme()
@@ -71,18 +72,21 @@ func TestFetcherSelectsTransport(t *testing.T) {
 				obj.Status.Components = []fluxcdv1.ComponentImage{{Name: fluxcdv1.FluxSourceController}}
 				builder.WithObjects(obj)
 			}
-			f := NewFetcher(plain.Client(), nil)
+			f := NewFetcher(plain.Client(), nil, nil)
+			kubeClient := builder.Build()
 			url := plain.URL
-			if mode == "rewrite" {
+			switch mode {
+			case "no instance", "disabled":
+				// A configured source without an mTLS instance falls back to plain HTTP.
+				f.tlsSource = &testTLSSource{trustDomain: "cluster.local"}
+				f.kubeClient = kubeClient
+			case "rewrite":
 				url = strings.Replace(secure.URL, "https://", "http://", 1)
-				f.source = &testTLSSource{trustDomain: "cluster.local"}
+				f.tlsSource = &testTLSSource{trustDomain: "cluster.local"}
+				f.kubeClient = kubeClient
 				f.cache.buildClient = func([]string) (*http.Client, error) { return secure.Client(), nil }
 			}
-			body, _, err := f.Fetch(t.Context(), builder.Build(), url, 100)
-			if mode == "missing source" {
-				g.Expect(err).To(MatchError(ContainSubstring("Workload API source is not configured")))
-				return
-			}
+			body, _, err := f.Fetch(t.Context(), url, 100)
 			g.Expect(err).NotTo(HaveOccurred())
 			defer body.Close()
 			data, err := io.ReadAll(body)

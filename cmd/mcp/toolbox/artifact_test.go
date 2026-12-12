@@ -30,6 +30,7 @@ import (
 
 	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
 	"github.com/controlplaneio-fluxcd/flux-operator/cmd/mcp/k8s"
+	"github.com/controlplaneio-fluxcd/flux-operator/internal/artifact"
 )
 
 // artifactFixture serves a fresh HTTP response per call and resolves objects from an in-memory client.
@@ -108,7 +109,7 @@ func newArtifactFixtureHandler(t *testing.T, handler http.HandlerFunc) *artifact
 		handler(w, r)
 	}))
 	t.Cleanup(server.Close)
-	f.manager.artifactClient, f.url = server.Client(), server.URL
+	f.manager.artifactFetcher, f.url = artifact.NewFetcher(server.Client(), nil, nil), server.URL
 	mapper := meta.NewDefaultRESTMapper([]schema.GroupVersion{
 		{Group: fluxcdv1.FluxSourceGroup, Version: "v1"},
 		{Group: fluxcdv1.FluxSourceExtensionsGroup, Version: "v1"},

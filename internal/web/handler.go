@@ -110,7 +110,8 @@ func NewHandler(ctx context.Context, conf *fluxcdv1.WebConfigSpec, spaHandler ht
 	}
 
 	// Keep downloads within the web server's 60 second write timeout.
-	h.artifactFetcher = artifact.NewFetcher(artifact.NewHTTPClient(59*time.Second), h.spiffeSource)
+	h.artifactFetcher = artifact.NewFetcher(artifact.NewHTTPClient(59*time.Second), h.spiffeSource,
+		h.kubeClient.GetClient(ctx, kubeclient.WithPrivileges()))
 
 	// Create HTTP request multiplexer.
 	mux := http.NewServeMux()

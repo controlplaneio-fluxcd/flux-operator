@@ -28,38 +28,37 @@ var ErrTooLarge = errors.New("artifact exceeds maximum download size")
 
 // Fetcher selects the transport according to the applied FluxInstance settings.
 type Fetcher struct {
-	client *http.Client
-	source fluxspiffe.TLSSource
-	cache  mtlsClientCache
+	client     *http.Client
+	tlsSource  fluxspiffe.TLSSource
+	kubeClient client.Client
+	cache      mtlsClientCache
 }
 
 // NewFetcher creates a fetcher sharing connections across downloads.
-func NewFetcher(httpClient *http.Client, source fluxspiffe.TLSSource) *Fetcher {
-	return &Fetcher{client: httpClient, source: source}
+func NewFetcher(httpClient *http.Client, tlsSource fluxspiffe.TLSSource, kubeClient client.Client) *Fetcher {
+	return &Fetcher{client: httpClient, tlsSource: tlsSource, kubeClient: kubeClient}
 }
 
-// Fetch downloads an artifact, using SPIFFE mTLS when applied by the FluxInstance.
-func (f *Fetcher) Fetch(ctx context.Context, c client.Client, url string, maxSize int64) (io.ReadCloser, int64, error) {
-	peers, err := internalspiffe.ArtifactServerPeers(ctx, c, f.source, nil)
-	if err != nil {
-		return nil, 0, fmt.Errorf("%w: %w", ErrConfigureMTLS, err)
-	}
+// Fetch downloads an artifact, using SPIFFE mTLS when a source is configured
+// and applied by the FluxInstance. The caller must close the body. The
+// declared size is -1 when unknown.
+func (f *Fetcher) Fetch(ctx context.Context, url string, maxSize int64) (io.ReadCloser, int64, error) {
 	httpClient := f.client
-	if len(peers) > 0 {
-		httpClient, err = f.cache.get(f.client, f.source, peers)
+	if f.tlsSource != nil {
+		peers, err := internalspiffe.ArtifactServerPeers(ctx, f.kubeClient, f.tlsSource, nil)
 		if err != nil {
 			return nil, 0, fmt.Errorf("%w: %w", ErrConfigureMTLS, err)
 		}
-		if rest, ok := strings.CutPrefix(url, "http://"); ok {
-			url = "https://" + rest
+		if len(peers) > 0 {
+			httpClient, err = f.cache.get(f.client, f.tlsSource, peers)
+			if err != nil {
+				return nil, 0, fmt.Errorf("%w: %w", ErrConfigureMTLS, err)
+			}
+			if rest, ok := strings.CutPrefix(url, "http://"); ok {
+				url = "https://" + rest
+			}
 		}
 	}
-	return Fetch(ctx, httpClient, url, maxSize)
-}
-
-// Fetch opens a bounded response body using the supplied client and URL as-is.
-// The caller must close the body. The declared size is -1 when unknown.
-func Fetch(ctx context.Context, httpClient *http.Client, url string, maxSize int64) (io.ReadCloser, int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, 0, err

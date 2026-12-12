@@ -69,7 +69,7 @@ func (m *Manager) loadArtifact(ctx context.Context, kind, namespace, name string
 		return nil, err
 	}
 	url := resolved.Artifact.URL
-	body, _, err := artifact.Fetch(ctx, m.artifactClient, url, artifact.MaxSize)
+	body, _, err := m.artifactFetcher.Fetch(ctx, url, artifact.MaxSize)
 	if err != nil {
 		return nil, fmt.Errorf("%s: fetch %s: %w", resolved.Source.Object, url, err)
 	}
