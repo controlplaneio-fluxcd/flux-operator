@@ -4,7 +4,9 @@
 package toolbox
 
 import (
+	"context"
 	"fmt"
+	"net/http"
 	"reflect"
 	"time"
 
@@ -12,14 +14,17 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/controlplaneio-fluxcd/flux-operator/cmd/mcp/k8s"
+	"github.com/controlplaneio-fluxcd/flux-operator/internal/artifact"
 )
 
 // systemTool defines registration availability and MCP behavioral annotations for a system tool.
 // All tools register these properties in init functions so RegisterTools can select tools and
-// addTool can advertise their behavior. Destructive and idempotent are meaningful only for writes.
+// addTool can advertise their behavior. inCluster permits registration in a pod;
+// clusterOnly excludes local registration. Read-only tools are always idempotent.
 type systemTool struct {
 	readOnly    bool
 	inCluster   bool
+	clusterOnly bool
 	destructive bool
 	idempotent  bool
 }
@@ -28,15 +33,21 @@ var (
 	systemTools = map[string]systemTool{}
 )
 
+// artifactConcurrency is the number of artifact tool calls that fetch and
+// unpack archives at the same time; other calls wait for a free slot.
+const artifactConcurrency = 2
+
 // Manager manages Kubernetes configurations and operations,
 // providing MCP tools for context handling and resource management.
 type Manager struct {
-	kubeconfig  *k8s.KubeConfig
-	kubeClient  *k8s.ClientFactory
-	timeout     time.Duration
-	maskSecrets bool
-	readOnly    bool
-	localFiles  bool
+	artifactClient *http.Client
+	artifactSlots  chan struct{}
+	kubeconfig     *k8s.KubeConfig
+	kubeClient     *k8s.ClientFactory
+	timeout        time.Duration
+	maskSecrets    bool
+	readOnly       bool
+	localFiles     bool
 }
 
 // NewManager initializes and returns a new Manager instance
@@ -45,12 +56,28 @@ func NewManager(kubeClient *k8s.ClientFactory, timeout time.Duration,
 	maskSecrets bool, readOnly bool, localFiles bool) *Manager {
 
 	return &Manager{
-		kubeconfig:  k8s.NewKubeConfig(),
-		kubeClient:  kubeClient,
-		timeout:     timeout,
-		maskSecrets: maskSecrets,
-		readOnly:    readOnly,
-		localFiles:  localFiles,
+		artifactClient: artifact.NewHTTPClient(timeout),
+		artifactSlots:  make(chan struct{}, artifactConcurrency),
+		kubeconfig:     k8s.NewKubeConfig(),
+		kubeClient:     kubeClient,
+		timeout:        timeout,
+		maskSecrets:    maskSecrets,
+		readOnly:       readOnly,
+		localFiles:     localFiles,
+	}
+}
+
+// acquireArtifactSlot waits for capacity and returns the release function.
+// Managers constructed without a slot channel do not limit concurrency.
+func (m *Manager) acquireArtifactSlot(ctx context.Context) (func(), error) {
+	if m.artifactSlots == nil {
+		return func() {}, ctx.Err()
+	}
+	select {
+	case m.artifactSlots <- struct{}{}:
+		return func() { <-m.artifactSlots }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("waiting for a free artifact slot: %w", ctx.Err())
 	}
 }
 
@@ -166,6 +193,24 @@ func (m *Manager) RegisterTools(server *mcp.Server, inCluster bool) []string {
 				Description: "Traces a Kubernetes resource up the GitOps delivery pipeline to the Flux objects managing it and their source.",
 			},
 			m.HandleTraceKubernetesResource,
+		)
+	}
+	if m.shouldRegisterTool(ToolListFluxArtifactFiles, inCluster) {
+		addTool(server, &recorder,
+			&mcp.Tool{
+				Name:        ToolListFluxArtifactFiles,
+				Description: "Lists files and directories in the artifact of a Flux source, or of the source a Kustomization or HelmRelease consumes. Returns source metadata, artifact revision and root-relative entry paths ready to pass to read_flux_artifact_files.",
+			},
+			m.HandleListFluxArtifactFiles,
+		)
+	}
+	if m.shouldRegisterTool(ToolReadFluxArtifactFiles, inCluster) {
+		addTool(server, &recorder,
+			&mcp.Tool{
+				Name:        ToolReadFluxArtifactFiles,
+				Description: "Reads or searches files in the artifact of a Flux source, or of the source a Kustomization or HelmRelease consumes. Whole files return content; start_line/end_line returns excerpt and grep returns matches with synthetic line-number prefixes (<line>: or <line>- and a tab, with -- between grep groups) that are not part of the file. Output is capped at ~32 KiB per call: a truncated file reports lastLine (resume non-grep reads with start_line: lastLine + 1, or narrow grep with paths), and files that do not fit are listed in omitted.",
+			},
+			m.HandleReadFluxArtifactFiles,
 		)
 	}
 	if m.shouldRegisterTool(ToolSearchFluxDocs, inCluster) {
@@ -293,7 +338,7 @@ func (m *Manager) shouldRegisterTool(tool string, inCluster bool) bool {
 	}
 
 	// Check if should register tool.
-	if inCluster && !t.inCluster {
+	if (inCluster && !t.inCluster) || (!inCluster && t.clusterOnly) {
 		return false
 	}
 	if m.readOnly && !t.readOnly {

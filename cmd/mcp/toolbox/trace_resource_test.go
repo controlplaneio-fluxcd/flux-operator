@@ -101,7 +101,7 @@ func TestTraceKubernetesResourceOutput(t *testing.T) {
 		},
 	}
 
-	data, err := marshalTraceResult(result)
+	data, err := marshalOrderedYAML(result)
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(data).To(Equal(`object: Pod/apps/backend-7f9d4c-abcde
 managedBy:
