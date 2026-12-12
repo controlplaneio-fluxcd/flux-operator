@@ -56,6 +56,14 @@ type toolScopes struct {
 // to each tool. The obvious scopes (derived in GetScopes) are not
 // repeated here.
 var scopesPerTool = map[string]toolScopes{
+	ToolListFluxArtifactFiles: {
+		ownScopeDescription: "Allow listing Flux artifact files.",
+		extraScopes:         []string{ScopeReadOnly},
+	},
+	ToolReadFluxArtifactFiles: {
+		ownScopeDescription: "Allow reading Flux artifact files.",
+		extraScopes:         []string{ScopeReadOnly},
+	},
 	ToolSearchFluxDocs: {
 		ownScopeDescription: "Allow searching the Flux documentation.",
 		extraScopes:         []string{ScopeReadOnly},

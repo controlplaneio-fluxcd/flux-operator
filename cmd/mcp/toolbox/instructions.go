@@ -49,6 +49,12 @@ func (m *Manager) Instructions(inCluster bool) string {
 		b.WriteString("- To find the GitOps pipeline that delivers an object (pod, workload or Flux resource), call " +
 			ToolTraceKubernetesResource + "; it reports the Flux objects managing the object and their source.\n")
 	}
+	if has(ToolListFluxArtifactFiles) && has(ToolReadFluxArtifactFiles) {
+		b.WriteString("- To inspect the files in a Flux artifact, call " + ToolListFluxArtifactFiles +
+			" to browse paths and " + ToolReadFluxArtifactFiles + " to search with grep or read files; pass a Flux" +
+			" source, or pass a Kustomization or HelmRelease directly to resolve its source. Artifact files are raw" +
+			" inputs before Kustomization builds, patches and substitutions or HelmRelease values and rendering.\n")
+	}
 	if has(ToolGetKubernetesEvents) {
 		b.WriteString("- When troubleshooting workloads, call " + ToolGetKubernetesEvents +
 			" with the workload kind, name and namespace, and narrow with type Warning, since and grep.\n")

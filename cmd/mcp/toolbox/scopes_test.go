@@ -65,6 +65,50 @@ func TestGetToolScopes(t *testing.T) {
 			},
 		},
 		{
+			name:     "read-only tool ListFluxArtifactFiles",
+			tool:     ToolListFluxArtifactFiles,
+			readOnly: false,
+			expected: []Scope{
+				{
+					Name:        "toolbox:" + ToolListFluxArtifactFiles,
+					Description: "Allow listing Flux artifact files.",
+					Tools:       []string{ToolListFluxArtifactFiles},
+				},
+				{
+					Name:        "toolbox:read_write",
+					Description: "Allow all operations.",
+					Tools:       []string{ToolListFluxArtifactFiles},
+				},
+				{
+					Name:        "toolbox:read_only",
+					Description: "Allow all read-only operations.",
+					Tools:       []string{ToolListFluxArtifactFiles},
+				},
+			},
+		},
+		{
+			name:     "read-only tool ReadFluxArtifactFiles",
+			tool:     ToolReadFluxArtifactFiles,
+			readOnly: false,
+			expected: []Scope{
+				{
+					Name:        "toolbox:" + ToolReadFluxArtifactFiles,
+					Description: "Allow reading Flux artifact files.",
+					Tools:       []string{ToolReadFluxArtifactFiles},
+				},
+				{
+					Name:        "toolbox:read_write",
+					Description: "Allow all operations.",
+					Tools:       []string{ToolReadFluxArtifactFiles},
+				},
+				{
+					Name:        "toolbox:read_only",
+					Description: "Allow all read-only operations.",
+					Tools:       []string{ToolReadFluxArtifactFiles},
+				},
+			},
+		},
+		{
 			name:     "read-only tool GetKubernetesAPIVersions",
 			tool:     ToolGetKubernetesAPIVersions,
 			readOnly: false,

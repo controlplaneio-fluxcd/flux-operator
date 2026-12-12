@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
+	"github.com/controlplaneio-fluxcd/flux-operator/internal/artifact"
 	"github.com/controlplaneio-fluxcd/flux-operator/internal/reporter"
 )
 
@@ -107,7 +108,7 @@ func (h *Handler) extractSourceRef(ctx context.Context, kind, namespace, name st
 		return nil, fmt.Errorf("unable to get %s %s: %w", kind, namespacedName, err)
 	}
 
-	var url, originURL, originRevision string
+	var url string
 
 	switch kind {
 	case fluxcdv1.FluxHelmChartKind:
@@ -144,16 +145,8 @@ func (h *Handler) extractSourceRef(ctx context.Context, kind, namespace, name st
 		}
 	}
 
-	// Extract origin from status.artifact.metadata['org.opencontainers.image.source']
-	// and optionally include 'org.opencontainers.image.revision' if available
-	if annotations, found, err := unstructured.NestedStringMap(sourceObj.Object, "status", "artifact", "metadata"); found && err == nil {
-		if sourceOrigin, exists := annotations["org.opencontainers.image.source"]; exists {
-			originURL = sourceOrigin
-		}
-		if revision, exists := annotations["org.opencontainers.image.revision"]; exists {
-			originRevision = revision
-		}
-	}
+	metadata, _, _ := unstructured.NestedStringMap(sourceObj.Object, "status", "artifact", "metadata")
+	originURL, originRevision := artifact.Origin(metadata)
 
 	if url == "" {
 		return nil, fmt.Errorf("no URL found in %s/%s/%s", kind, namespace, name)

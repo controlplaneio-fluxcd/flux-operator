@@ -4,9 +4,11 @@
 package toolbox
 
 import (
+	"bytes"
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	yamlv3 "go.yaml.in/yaml/v3"
 )
 
 // NewToolResultText creates a new CallToolResult with a text content.
@@ -45,4 +47,28 @@ func NewToolResultErrorFromErr(text string, err error) (*mcp.CallToolResult, any
 		Content: []mcp.Content{&mcp.TextContent{Text: text}},
 		IsError: true,
 	}, nil, nil
+}
+
+// NewToolResultYAML renders the ordered response as YAML text.
+func NewToolResultYAML(result any) (*mcp.CallToolResult, any, error) {
+	data, err := marshalOrderedYAML(result)
+	if err != nil {
+		return NewToolResultErrorFromErr("Failed marshalling data", err)
+	}
+	return NewToolResultText(data)
+}
+
+// marshalOrderedYAML renders a result as YAML,
+// preserving the field order the structs declare.
+func marshalOrderedYAML(result any) (string, error) {
+	var buf bytes.Buffer
+	encoder := yamlv3.NewEncoder(&buf)
+	encoder.SetIndent(2)
+	if err := encoder.Encode(result); err != nil {
+		return "", err
+	}
+	if err := encoder.Close(); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
 }

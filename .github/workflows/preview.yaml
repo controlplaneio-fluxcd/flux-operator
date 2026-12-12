@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  IMAGE: ghcr.io/${{ github.repository }}-preview
+  IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
   branch-build-web:
@@ -40,6 +40,15 @@ jobs:
           if-no-files-found: error
   branch-build-push:
     needs: [branch-build-web]
+    strategy:
+      matrix:
+        include:
+          - image: preview
+            file: ./Dockerfile
+            description: Flux Operator preview build
+          - image: mcp-preview
+            file: ./cmd/mcp/Dockerfile
+            description: Flux Operator MCP server preview build
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -96,12 +105,12 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: |
-            ${{ env.IMAGE }}
+            ${{ env.IMAGE }}-${{ matrix.image }}
           tags: |
             type=raw,value=${{ steps.prep.outputs.TAG }}
             type=raw,value=${{ steps.prep.outputs.LATEST_TAG }},enable=${{ steps.prep.outputs.BRANCH_BUILD == 'true' }}
           annotations:
-            org.opencontainers.image.description=Flux Operator preview build
+            org.opencontainers.image.description=${{ matrix.description }}
       - name: Push image
         id: build-push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -113,7 +122,7 @@ jobs:
           push: true
           builder: ${{ steps.buildx.outputs.name }}
           context: .
-          file: ./Dockerfile
+          file: ${{ matrix.file }}
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -123,6 +132,7 @@ jobs:
       - name: Sign image
         env:
           COSIGN_EXPERIMENTAL: 1
+          IMAGE_NAME: ${{ env.IMAGE }}-${{ matrix.image }}
           IMAGE_DIGEST: ${{ steps.build-push.outputs.digest }}
         run: |
-          cosign sign --yes "${IMAGE}@${IMAGE_DIGEST}"
+          cosign sign --yes "${IMAGE_NAME}@${IMAGE_DIGEST}"
