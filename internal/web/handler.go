@@ -17,6 +17,7 @@ import (
 	"k8s.io/client-go/tools/record"
 
 	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
+	"github.com/controlplaneio-fluxcd/flux-operator/internal/artifact"
 	"github.com/controlplaneio-fluxcd/flux-operator/internal/reporter"
 	"github.com/controlplaneio-fluxcd/flux-operator/internal/web/kubeclient"
 )
@@ -31,8 +32,8 @@ type Handler struct {
 	statusManager string
 	namespace     string
 
-	// artifactClients caches the SPIFFE mTLS client for artifact downloads.
-	artifactClients artifactMTLSClientCache
+	// artifactFetcher shares connections across artifact downloads.
+	artifactFetcher *artifact.Fetcher
 
 	// Report cache
 	reportCache                 *unstructured.Unstructured
@@ -107,6 +108,9 @@ func NewHandler(ctx context.Context, conf *fluxcdv1.WebConfigSpec, spaHandler ht
 	for _, opt := range opts {
 		opt(h)
 	}
+
+	// Keep downloads within the web server's 60 second write timeout.
+	h.artifactFetcher = artifact.NewFetcher(artifact.NewHTTPClient(59*time.Second), h.spiffeSource)
 
 	// Create HTTP request multiplexer.
 	mux := http.NewServeMux()
