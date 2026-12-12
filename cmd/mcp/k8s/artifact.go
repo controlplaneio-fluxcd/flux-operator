@@ -92,6 +92,9 @@ func (k *Client) ResolveArtifact(ctx context.Context, kind, namespace, name stri
 			return nil, fmt.Errorf("%s: source %s: %w", consumer.Object, id, err)
 		}
 	}
+	if err := k.ensureArtifactDownload(ctx, obj); err != nil {
+		return nil, err
+	}
 	status, _, _ := unstructured.NestedMap(obj.Object, "status", "artifact")
 	result.Artifact = ArtifactStatus{
 		URL:            fieldString(status, "url"),
@@ -118,6 +121,25 @@ func (k *Client) ResolveArtifact(ctx context.Context, kind, namespace, name stri
 	result.Artifact.Metadata, _, _ = unstructured.NestedStringMap(status, "metadata")
 	result.Source = k.artifactSource(ctx, obj, result.Artifact.Metadata)
 	return result, nil
+}
+
+// ensureArtifactDownload checks that the client identity may download the
+// artifact of the source object.
+func (k *Client) ensureArtifactDownload(ctx context.Context, obj *unstructured.Unstructured) error {
+	kindInfo, err := fluxcdv1.FindFluxKindInfo(obj.GetKind())
+	if err != nil {
+		return fmt.Errorf("%s: %w", objectID(obj), err)
+	}
+
+	allowed, err := k.CanActOnResource(ctx, fluxcdv1.UserActionDownload,
+		obj.GroupVersionKind().Group, kindInfo.Plural, obj.GetNamespace(), obj.GetName())
+	if err != nil {
+		return fmt.Errorf("%s: %w", objectID(obj), err)
+	}
+	if !allowed {
+		return fmt.Errorf("%s: download is not allowed by RBAC", objectID(obj))
+	}
+	return nil
 }
 
 // validArtifactReference reports whether the applier can consume the named source kind.

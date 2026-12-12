@@ -22,11 +22,13 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	. "github.com/onsi/gomega"
 	yamlv3 "go.yaml.in/yaml/v3"
+	authzv1 "k8s.io/api/authorization/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
 	"github.com/controlplaneio-fluxcd/flux-operator/cmd/mcp/k8s"
@@ -35,10 +37,11 @@ import (
 
 // artifactFixture serves a fresh HTTP response per call and resolves objects from an in-memory client.
 type artifactFixture struct {
-	manager  *Manager
-	ctx      context.Context
-	url      string
-	requests atomic.Int32
+	manager       *Manager
+	ctx           context.Context
+	url           string
+	requests      atomic.Int32
+	allowDownload atomic.Bool
 }
 
 // testArchiveFile is a tar entry of a test archive.
@@ -104,6 +107,7 @@ func newArtifactFixtureHandler(t *testing.T, handler http.HandlerFunc) *artifact
 	t.Helper()
 	g := NewWithT(t)
 	f := &artifactFixture{manager: NewManager(nil, time.Second*5, false, true, false)}
+	f.allowDownload.Store(true)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.requests.Add(1)
 		handler(w, r)
@@ -170,7 +174,19 @@ func newArtifactFixtureHandler(t *testing.T, handler http.HandlerFunc) *artifact
 	add("HelmRelease", "pending", "apps", nil, nil)
 	add("GitRepository", "secure", "flux", nil, map[string]any{"artifact": map[string]any{"url": "https://server/file"}})
 	add("GitRepository", "pending", "flux", nil, map[string]any{"conditions": []any{map[string]any{"type": "Ready", "status": "False", "reason": "GitOperationFailed", "message": "authentication required"}}})
-	k := &k8s.Client{Client: fake.NewClientBuilder().WithRESTMapper(mapper).WithObjects(objs...).Build()}
+	k := &k8s.Client{Client: fake.NewClientBuilder().
+		WithRESTMapper(mapper).
+		WithObjects(objs...).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+				if ssar, ok := obj.(*authzv1.SelfSubjectAccessReview); ok {
+					ssar.Status.Allowed = f.allowDownload.Load()
+					return nil
+				}
+				return c.Create(ctx, obj, opts...)
+			},
+		}).
+		Build()}
 	f.ctx = k.IntoContext(t.Context())
 	return f
 }
@@ -253,6 +269,18 @@ func TestArtifactSources(t *testing.T) {
 	} {
 		NewWithT(t).Expect(f.list(t, listFluxArtifactFilesInput{Kind: tc.kind, Namespace: tc.ns, Name: tc.name}, true)).To(Equal(tc.err))
 	}
+}
+
+func TestArtifactDownloadPermission(t *testing.T) {
+	f := newArtifactFixture(t)
+	f.allowDownload.Store(false)
+
+	g := NewWithT(t)
+	g.Expect(f.list(t, listFluxArtifactFilesInput{Kind: "GitRepository", Namespace: "flux", Name: "src"}, true)).
+		To(Equal("GitRepository/flux/src: download is not allowed by RBAC"))
+	g.Expect(f.list(t, listFluxArtifactFilesInput{Kind: "Kustomization", Namespace: "apps", Name: "app"}, true)).
+		To(Equal("ExternalArtifact/flux/src: download is not allowed by RBAC"))
+	g.Expect(f.requests.Load()).To(BeZero())
 }
 
 func TestListArtifact(t *testing.T) {

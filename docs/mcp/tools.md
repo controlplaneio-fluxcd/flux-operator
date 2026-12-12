@@ -170,6 +170,13 @@ HelmReleases resolve through `spec.chartRef` or their generated chart in `status
 OCI sources report their origin metadata. HelmChart and ExternalArtifact sources report
 their upstreams when available.
 
+Both tools require the MCP Kubernetes identity to hold the `download` custom verb on the
+resolved source object, in addition to `get`. The check is a `SelfSubjectAccessReview`,
+the same action verb used by the Web UI artifact download. The `flux-operator-mcp` Helm
+chart deploys a dedicated service account and binds it to `cluster-admin` by default
+(`rbac.create: true`); deployments that use a restricted service account or impersonation
+must grant `download` on the Flux source kinds.
+
 ### read_flux_artifact_files
 
 Reads or searches files in the same in-cluster, plain-HTTP artifacts.
