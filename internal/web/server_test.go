@@ -6,6 +6,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
+	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
 	"github.com/controlplaneio-fluxcd/flux-operator/internal/web/config"
 )
 
@@ -161,6 +163,78 @@ spec:
 		}
 	case <-gracefulShutdownDeadline:
 		t.Fatal("timed out waiting for web server configuration watcher to stop")
+	}
+}
+
+func TestRunServer_ReadyCheck(t *testing.T) {
+	g := NewWithT(t)
+
+	// Create a cancellable context for the server.
+	serverCtx, cancelServer := context.WithCancel(ctx)
+	defer cancelServer()
+
+	// Create a listener on a random port to get an available port.
+	lis, err := net.Listen("tcp", ":0")
+	g.Expect(err).NotTo(HaveOccurred())
+	addr := lis.Addr().(*net.TCPAddr)
+	port := fmt.Sprintf("%d", addr.Port)
+	// Close the listener so the server can bind to this port.
+	g.Expect(lis.Close()).To(Succeed())
+
+	// Start the server without sending a configuration.
+	readyCheck := &ReadyCheck{}
+	confChannel := make(chan *fluxcdv1.WebConfigSpec, 1)
+	serverErrCh := make(chan error, 1)
+	go func() {
+		serverErrCh <- RunServer(serverCtx,
+			testCluster,
+			confChannel,
+			"test-version",
+			"test-status-manager",
+			"default",
+			10*time.Second,
+			addr.Port,
+			WithReadyCheck(readyCheck))
+	}()
+
+	// getAPI returns the status code and body of an API request.
+	getAPI := func() (int, string) {
+		resp, err := http.Get("http://localhost:" + port + "/api/v1/report")
+		if err != nil {
+			return 0, ""
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return resp.StatusCode, string(body)
+	}
+
+	// Wait for the server to start, the API is not initialized yet
+	// and the ready check must fail.
+	g.Eventually(func() int {
+		code, _ := getAPI()
+		return code
+	}, 5*time.Second, 100*time.Millisecond).Should(Equal(http.StatusServiceUnavailable))
+	g.Expect(readyCheck.Check(nil)).To(MatchError(errServerNotConfigured))
+
+	// Send the default configuration and wait for the ready check to pass.
+	conf, err := config.Load("")
+	g.Expect(err).NotTo(HaveOccurred())
+	confChannel <- conf
+	g.Eventually(func() error {
+		return readyCheck.Check(nil)
+	}, 30*time.Second, 100*time.Millisecond).Should(Succeed())
+
+	// The API must be served by the configured handler.
+	_, body := getAPI()
+	g.Expect(body).NotTo(ContainSubstring("server not initialized"))
+
+	// Shutdown the server.
+	cancelServer()
+	select {
+	case err := <-serverErrCh:
+		g.Expect(err).NotTo(HaveOccurred())
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for web server to stop")
 	}
 }
 

@@ -578,6 +578,24 @@ func main() {
 			}
 		}
 
+		webOpts := []web.ServerOption{
+			web.WithSPIFFESource(spiffeTLSSource),
+			web.WithWebUITLSConfig(webUITLSConfig),
+		}
+
+		// In web server only mode, report ready only after the web server
+		// has applied its first configuration, as its API answers with 503
+		// until then. When the controllers are running, the web server is
+		// started only on the leader, so it must not gate the readiness.
+		if webServerOnly {
+			webReadyCheck := &web.ReadyCheck{}
+			if err := mgr.AddReadyzCheck("web-server", webReadyCheck.Check); err != nil {
+				setupLog.Error(err, "unable to create web server ready check")
+				os.Exit(1)
+			}
+			webOpts = append(webOpts, web.WithReadyCheck(webReadyCheck))
+		}
+
 		// Fire off web server goroutine.
 		webErr := make(chan error, 1)
 		go func() {
@@ -590,8 +608,7 @@ func main() {
 				runtimeNamespace,
 				gracefulShutdownTimeout,
 				webServerPort,
-				web.WithSPIFFESource(spiffeTLSSource),
-				web.WithWebUITLSConfig(webUITLSConfig))
+				webOpts...)
 		}()
 
 		// Defer graceful shutdown. Will run after the manager stops.

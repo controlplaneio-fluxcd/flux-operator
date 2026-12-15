@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	fluxspiffe "github.com/fluxcd/pkg/spiffe"
@@ -38,7 +39,24 @@ const (
 
 var (
 	errGracefulShutdownDeadlineExceeded = errors.New("graceful shutdown deadline exceeded")
+	errServerNotConfigured              = errors.New("web server configuration not applied yet")
 )
+
+// ReadyCheck is a readiness check that passes once the web server
+// has applied its first configuration. Until then, the web server
+// serves the UI but answers API requests with 503.
+type ReadyCheck struct {
+	configured atomic.Bool
+}
+
+// Check returns an error until the web server has applied its first
+// configuration. It satisfies the controller-runtime healthz.Checker type.
+func (rc *ReadyCheck) Check(*http.Request) error {
+	if !rc.configured.Load() {
+		return errServerNotConfigured
+	}
+	return nil
+}
 
 // ServerOption configures the web server.
 type ServerOption func(*serverOptions)
@@ -46,6 +64,7 @@ type ServerOption func(*serverOptions)
 type serverOptions struct {
 	spiffeSource fluxspiffe.TLSSource
 	tlsConfig    *tls.Config
+	readyCheck   *ReadyCheck
 }
 
 // WithSPIFFESource sets the SPIFFE Workload API source used by the web server.
@@ -59,6 +78,14 @@ func WithSPIFFESource(source fluxspiffe.TLSSource) ServerOption {
 func WithWebUITLSConfig(tlsConfig *tls.Config) ServerOption {
 	return func(o *serverOptions) {
 		o.tlsConfig = tlsConfig
+	}
+}
+
+// WithReadyCheck sets the readiness check that the web server
+// marks as passing after applying its first configuration.
+func WithReadyCheck(readyCheck *ReadyCheck) ServerOption {
+	return func(o *serverOptions) {
+		o.readyCheck = readyCheck
 	}
 }
 
@@ -297,6 +324,9 @@ func RunServer(ctx context.Context, c cluster.Cluster,
 		handlerMu.Lock()
 		handler = newHandler
 		handlerMu.Unlock()
+		if so.readyCheck != nil {
+			so.readyCheck.configured.Store(true)
+		}
 		eventLog.Info("web server reconfiguration successful, new configuration was applied")
 
 		// Swap handler management variables.
