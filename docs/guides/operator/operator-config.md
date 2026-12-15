@@ -40,7 +40,7 @@ The following flags are available:
 | `--watch-configs-label-selector` | `reconcile.fluxcd.io/watch=Enabled` | Watch for ConfigMaps and Secrets with matching labels |
 | `--web-config` | | The path to the configuration file for the web server |
 | `--web-config-secret-name` | | The name of the Kubernetes Secret containing the web server configuration |
-| `--web-server-only` | `false` | Run only the web server without starting the controllers |
+| `--web-server-only` | `false` | Run only the web server without starting the controllers, the readiness probe passes once the web server has applied its configuration |
 | `--web-server-port` | `9080` | The port for the web server to listen on (0 to disable) |
 
 The flags can be passed to the operator container using the
