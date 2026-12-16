@@ -41,7 +41,7 @@ func (m *Manager) Instructions(inCluster bool) string {
 		b.WriteString("- When listing many resources or when only some fields matter, set the fields parameter of " +
 			ToolGetKubernetesResources + " to kubectl JSONPath expressions " +
 			"(e.g. spec.chart.spec.version, status.conditions[?(@.type==\"Ready\")].message) to reduce the result size. " +
-			"Include status.events and status.inventory when the events or the inventory are needed.\n")
+			"Include status.events, status.inventory or metadata.managedFields when needed.\n")
 		b.WriteString("- Resources managed by Flux carry labels containing fluxcd that identify " +
 			"the Kustomization, HelmRelease or ResourceSet managing them.\n")
 	}

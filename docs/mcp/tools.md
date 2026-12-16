@@ -72,6 +72,8 @@ status.conditions[?(@.type=="Ready")].message: Helm upgrade succeeded for releas
 Use `fields` to reduce the size of the result when
 listing many resources or when only a few fields are relevant.
 
+The managed fields are omitted unless selected, e.g. `metadata.managedFields[*].manager`.
+
 ### trace_kubernetes_resource
 
 Traces a Kubernetes resource up the GitOps delivery pipeline to the Flux objects managing it

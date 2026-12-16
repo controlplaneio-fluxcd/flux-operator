@@ -33,6 +33,7 @@ import (
 // When fieldPaths is set, each resource is projected to the values selected by
 // the given kubectl JSONPath expressions (see FieldPaths.Project) and the
 // additional metadata is included only when referenced by the expressions.
+// The managed fields are removed unless selected by an expression.
 func (k *Client) Export(ctx context.Context,
 	gvks []schema.GroupVersionKind,
 	name, namespace, labelSelector string,
@@ -75,7 +76,9 @@ func (k *Client) Export(ctx context.Context,
 			return "", fmt.Errorf("failed to list %s: %w", gvk.Kind, err)
 		}
 		for _, item := range list.Items {
-			unstructured.RemoveNestedField(item.Object, "metadata", "managedFields")
+			if !fieldPaths.Selects("metadata", "managedFields") {
+				unstructured.RemoveNestedField(item.Object, "metadata", "managedFields")
+			}
 
 			// Remove the kubectl last-applied annotation as it contains a full copy of the object.
 			unstructured.RemoveNestedField(item.Object, "metadata", "annotations", corev1.LastAppliedConfigAnnotation)

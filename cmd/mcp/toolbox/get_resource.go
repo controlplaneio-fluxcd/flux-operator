@@ -32,7 +32,7 @@ type getKubernetesResourcesInput struct {
 	Namespace  string   `json:"namespace,omitempty" jsonschema:"Namespace; omit for all namespaces."`
 	Selector   string   `json:"selector,omitempty" jsonschema:"Label selector in the format key1=value1,key2=value2."`
 	Limit      float64  `json:"limit,omitempty" jsonschema:"Max number of resources to return."`
-	Fields     []string `json:"fields,omitempty" jsonschema:"kubectl JSONPath expressions to include in the result to reduce its size, e.g. spec.sourceRef.name or status.conditions[?(@.type=='Ready')].message."`
+	Fields     []string `json:"fields,omitempty" jsonschema:"kubectl JSONPath expressions to include in the result to reduce its size, e.g. spec.sourceRef.name or status.conditions[?(@.type=='Ready')].message. Select metadata.managedFields to get the field managers."`
 }
 
 // HandleGetKubernetesResources returns matching resources or a normal text result when none match.
