@@ -141,6 +141,30 @@ func (f FieldPaths) Covers(field ...string) bool {
 	return false
 }
 
+// Selects reports whether an expression starts with the given field.
+// Unlike Covers, wildcards, recursive descents and shorter expressions do not match.
+func (f FieldPaths) Selects(field ...string) bool {
+	if len(field) == 0 {
+		return false
+	}
+	for _, path := range f {
+		if len(path.prefix) < len(field) {
+			continue
+		}
+		matched := true
+		for i := range field {
+			if path.prefix[i] != field[i] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
+}
+
 // Project returns a new object containing the apiVersion, kind, metadata.name
 // and metadata.namespace (when present) of the given object, along with the
 // values selected by the field paths keyed by their expression. A single selected

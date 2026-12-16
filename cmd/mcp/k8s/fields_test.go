@@ -159,6 +159,73 @@ func TestFieldPaths_Covers(t *testing.T) {
 	}
 }
 
+func TestFieldPaths_Selects(t *testing.T) {
+	tests := []struct {
+		testName string
+		fields   []string
+		field    []string
+		selected bool
+	}{
+		{
+			testName: "empty selects nothing",
+			field:    []string{"metadata", "managedFields"},
+			selected: false,
+		},
+		{
+			testName: "exact match",
+			fields:   []string{"spec", "metadata.managedFields"},
+			field:    []string{"metadata", "managedFields"},
+			selected: true,
+		},
+		{
+			testName: "field is a prefix of the expression",
+			fields:   []string{".metadata.managedFields[*].manager"},
+			field:    []string{"metadata", "managedFields"},
+			selected: true,
+		},
+		{
+			testName: "expression with filter",
+			fields:   []string{`metadata.managedFields[?(@.manager=="kustomize-controller")]`},
+			field:    []string{"metadata", "managedFields"},
+			selected: true,
+		},
+		{
+			testName: "expression is a prefix of the field",
+			fields:   []string{"metadata"},
+			field:    []string{"metadata", "managedFields"},
+			selected: false,
+		},
+		{
+			testName: "sibling does not match",
+			fields:   []string{"metadata.name"},
+			field:    []string{"metadata", "managedFields"},
+			selected: false,
+		},
+		{
+			testName: "recursive descent selects nothing",
+			fields:   []string{"..manager"},
+			field:    []string{"metadata", "managedFields"},
+			selected: false,
+		},
+		{
+			testName: "wildcard selects nothing",
+			fields:   []string{"*"},
+			field:    []string{"metadata", "managedFields"},
+			selected: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.testName, func(t *testing.T) {
+			g := NewWithT(t)
+
+			paths, err := ParseFieldPaths(tt.fields)
+			g.Expect(err).NotTo(HaveOccurred())
+			g.Expect(paths.Selects(tt.field...)).To(Equal(tt.selected))
+		})
+	}
+}
+
 func TestFieldPaths_Project(t *testing.T) {
 	obj := map[string]any{
 		"apiVersion": "helm.toolkit.fluxcd.io/v2",

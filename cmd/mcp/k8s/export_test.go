@@ -451,6 +451,80 @@ func TestExport(t *testing.T) {
 	}
 }
 
+// TestExportManagedFields covers the opt-in export of the managed fields
+// recorded by the API server for each field manager.
+func TestExportManagedFields(t *testing.T) {
+	g := NewWithT(t)
+	namespace := createDiffNamespace(t)
+
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "managed", Namespace: namespace},
+		Data:       map[string][]byte{"password": []byte("s3cr3t")},
+	}
+	g.Expect(testClient.Client.Create(testCtx, secret, ctrlclient.FieldOwner("export-create"))).To(Succeed())
+	patch := ctrlclient.MergeFrom(secret.DeepCopy())
+	secret.Annotations = map[string]string{"example.com/owner": "flux"}
+	g.Expect(testClient.Client.Patch(testCtx, secret, patch, ctrlclient.FieldOwner("export-edit"))).To(Succeed())
+
+	tests := []struct {
+		testName     string
+		fields       []string
+		matchResults []string
+		missResults  []string
+	}{
+		{
+			testName:     "remove managed fields by default",
+			matchResults: []string{"example.com/owner: flux", "password: '****'"},
+			missResults:  []string{"managedFields:", "export-create", "export-edit"},
+		},
+		{
+			testName:     "project metadata skips managed fields",
+			fields:       []string{"metadata"},
+			matchResults: []string{"example.com/owner: flux"},
+			missResults:  []string{"managedFields:", "export-create", "export-edit"},
+		},
+		{
+			testName: "project managed fields keeps secret masked",
+			fields:   []string{"metadata.managedFields", "data"},
+			matchResults: []string{
+				"metadata.managedFields:",
+				"manager: export-create",
+				"manager: export-edit",
+				"f:password: {}",
+				"password: '****'",
+			},
+			missResults: []string{"czNjcjN0", "s3cr3t"},
+		},
+		{
+			testName:     "project managed fields by manager",
+			fields:       []string{`metadata.managedFields[?(@.manager=="export-edit")].fieldsV1`},
+			matchResults: []string{"f:example.com/owner: {}"},
+			missResults:  []string{"export-create", "f:password"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.testName, func(t *testing.T) {
+			g := NewWithT(t)
+
+			fieldPaths, err := ParseFieldPaths(tt.fields)
+			g.Expect(err).NotTo(HaveOccurred())
+
+			result, err := testClient.Export(testCtx,
+				[]schema.GroupVersionKind{corev1.SchemeGroupVersion.WithKind("Secret")},
+				secret.Name, namespace, "", 0, true, fieldPaths)
+			g.Expect(err).NotTo(HaveOccurred())
+
+			for _, matchResult := range tt.matchResults {
+				g.Expect(result).To(ContainSubstring(matchResult))
+			}
+			for _, missResult := range tt.missResults {
+				g.Expect(result).NotTo(ContainSubstring(missResult))
+			}
+		})
+	}
+}
+
 // TestExportListResults distinguishes empty matches from fresh discovery and authorization failures.
 func TestExportListResults(t *testing.T) {
 	g := NewWithT(t)
