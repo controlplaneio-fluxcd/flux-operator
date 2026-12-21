@@ -558,7 +558,7 @@ spec:
       endpoint: "unix:///spiffe-workload-api/agent.sock"
       csiDriver: "csi.spiffe.io"
     brokerAPI:
-      endpoint: "dns:///spiffe-broker.example.com:443"
+      endpoint: "tcp://spiffe-broker.example.com:443"
       ids:
         - "spiffe://example.org/broker/"
     mtls:
@@ -604,9 +604,11 @@ The `.spec.spiffe.brokerAPI` field is optional and enables the object-level
 SPIFFE features. When set, Flux objects configured with SPIFFE annotations
 acquire SVIDs for the object itself through the SPIFFE Broker API.
 
-- `.endpoint` (required): The gRPC target of the SPIFFE Broker API endpoint,
-  e.g. `dns:///spiffe-broker.example.com:443`. It must be printable ASCII
-  without spaces.
+- `.endpoint` (required): The address of the SPIFFE Broker API endpoint. For
+  Flux 2.10, legacy gRPC targets such as
+  `dns:///spiffe-broker.example.com:443` are supported. For Flux 2.11 and
+  later, it must be an RFC 3986 URI with either a `unix` or `tcp` scheme,
+  e.g. `tcp://spiffe-broker.example.com:443`.
 - `.ids` (required): The list of SPIFFE IDs or SPIFFE ID prefixes authorized
   for the Broker API endpoint. At least one ID is required.
 

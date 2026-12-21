@@ -60,6 +60,7 @@ The following environment variables are available:
 | `REPORTING_INTERVAL` | The interval at which the report is computed |
 | `SPIFFE_BROKER_ENDPOINT` | The SPIFFE Broker API endpoint |
 | `SPIFFE_BROKER_IDS` | Comma-separated SPIFFE IDs or prefixes of the Broker API endpoint |
+| `SPIFFE_BROKER_SOCKET` | The SPIFFE Broker API endpoint (standard go-spiffe variable, used when `SPIFFE_BROKER_ENDPOINT` is unset) |
 | `SPIFFE_ENDPOINT_SOCKET` | The SPIFFE Workload API endpoint (standard go-spiffe variable) |
 | `WEB_SERVER_PORT` | The port for the web server |
 | `WEB_CONFIG_SECRET_NAME` | Secret name for web server configuration |

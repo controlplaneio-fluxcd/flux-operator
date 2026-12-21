@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	fluxspiffe "github.com/fluxcd/pkg/spiffe"
 	"github.com/go-logr/logr"
+	"github.com/spiffe/go-spiffe/v2/mtls"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cluster"
 
@@ -44,12 +44,12 @@ var (
 type ServerOption func(*serverOptions)
 
 type serverOptions struct {
-	spiffeSource fluxspiffe.TLSSource
+	spiffeSource mtls.Source
 	tlsConfig    *tls.Config
 }
 
 // WithSPIFFESource sets the SPIFFE Workload API source used by the web server.
-func WithSPIFFESource(source fluxspiffe.TLSSource) ServerOption {
+func WithSPIFFESource(source mtls.Source) ServerOption {
 	return func(o *serverOptions) {
 		o.spiffeSource = source
 	}
