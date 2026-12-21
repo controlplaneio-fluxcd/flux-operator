@@ -7,9 +7,9 @@ import (
 	"errors"
 	"testing"
 
-	fluxspiffe "github.com/fluxcd/pkg/spiffe"
 	. "github.com/onsi/gomega"
 	"github.com/spiffe/go-spiffe/v2/bundle/x509bundle"
+	"github.com/spiffe/go-spiffe/v2/mtls"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -41,7 +41,7 @@ var defaultComponents = []string{
 
 // newTestInstance returns a FluxInstance with the given applied mTLS
 // settings and components.
-func newTestInstance(name string, mtls *fluxcdv1.MTLSStatus, components ...string) *fluxcdv1.FluxInstance {
+func newTestInstance(name string, mtlsStatus *fluxcdv1.MTLSStatus, components ...string) *fluxcdv1.FluxInstance {
 	if len(components) == 0 {
 		components = defaultComponents
 	}
@@ -51,8 +51,8 @@ func newTestInstance(name string, mtls *fluxcdv1.MTLSStatus, components ...strin
 	for _, c := range components {
 		obj.Status.Components = append(obj.Status.Components, fluxcdv1.ComponentImage{Name: c})
 	}
-	if mtls != nil {
-		obj.Status.SPIFFE = &fluxcdv1.SPIFFEStatus{MTLS: mtls}
+	if mtlsStatus != nil {
+		obj.Status.SPIFFE = &fluxcdv1.SPIFFEStatus{MTLS: mtlsStatus}
 	}
 	return obj
 }
@@ -134,7 +134,7 @@ func TestArtifactServerPeers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			g := NewWithT(t)
 
-			var tlsSource fluxspiffe.TLSSource
+			var tlsSource mtls.Source
 			if tc.source {
 				tlsSource = testTLSSource{}
 			}
@@ -299,7 +299,7 @@ func TestEventServerPeer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			g := NewWithT(t)
 
-			var tlsSource fluxspiffe.TLSSource
+			var tlsSource mtls.Source
 			if tc.source {
 				tlsSource = testTLSSource{}
 			}

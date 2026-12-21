@@ -9,9 +9,9 @@ import (
 	"reflect"
 	"time"
 
-	fluxspiffe "github.com/fluxcd/pkg/spiffe"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/spiffe/go-spiffe/v2/mtls"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/controlplaneio-fluxcd/flux-operator/cmd/mcp/k8s"
@@ -42,7 +42,7 @@ const artifactConcurrency = 2
 // providing MCP tools for context handling and resource management.
 type Manager struct {
 	artifactFetcher   *artifact.Fetcher
-	artifactTLSSource fluxspiffe.TLSSource
+	artifactTLSSource mtls.Source
 	artifactClient    ctrlclient.Client
 	artifactSlots     chan struct{}
 	kubeconfig        *k8s.KubeConfig
@@ -58,7 +58,7 @@ type ManagerOption func(*Manager)
 
 // WithArtifactTLSSource sets the SPIFFE Workload API source used to fetch
 // artifacts with mTLS when the FluxInstance applies it.
-func WithArtifactTLSSource(source fluxspiffe.TLSSource) ManagerOption {
+func WithArtifactTLSSource(source mtls.Source) ManagerOption {
 	return func(m *Manager) {
 		m.artifactTLSSource = source
 	}

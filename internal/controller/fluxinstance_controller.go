@@ -20,11 +20,11 @@ import (
 	"github.com/fluxcd/pkg/runtime/conditions"
 	"github.com/fluxcd/pkg/runtime/controller"
 	"github.com/fluxcd/pkg/runtime/patch"
-	fluxspiffe "github.com/fluxcd/pkg/spiffe"
 	"github.com/fluxcd/pkg/ssa"
 	"github.com/fluxcd/pkg/ssa/normalize"
 	ssautil "github.com/fluxcd/pkg/ssa/utils"
 	"github.com/opencontainers/go-digest"
+	"github.com/spiffe/go-spiffe/v2/mtls"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -55,7 +55,7 @@ type FluxInstanceReconciler struct {
 	APIReader     client.Reader
 	Scheme        *runtime.Scheme
 	ClusterReader engine.ClusterReaderFactory
-	SPIFFESource  fluxspiffe.TLSSource
+	SPIFFESource  mtls.Source
 	// WebUIEnabled indicates that the operator's embedded Web UI is enabled.
 	// It controls whether the operator SPIFFE ID is authorized as an artifact
 	// client of the Flux source controllers. Enabling or disabling the Web UI
@@ -648,12 +648,12 @@ func appliedSPIFFEStatus(obj *fluxcdv1.FluxInstance) *fluxcdv1.SPIFFEStatus {
 	if obj.Spec.SPIFFE == nil || obj.Spec.SPIFFE.MTLS == nil {
 		return nil
 	}
-	mtls := &fluxcdv1.MTLSStatus{Enabled: obj.Spec.SPIFFE.MTLS.Enabled}
-	if mtls.Enabled {
-		mtls.ComponentIDTemplate = obj.Spec.SPIFFE.MTLS.ComponentIDTemplate
-		mtls.ExtraArtifactServers = slices.Clone(obj.Spec.SPIFFE.MTLS.ExtraArtifactServers)
+	mtlsStatus := &fluxcdv1.MTLSStatus{Enabled: obj.Spec.SPIFFE.MTLS.Enabled}
+	if mtlsStatus.Enabled {
+		mtlsStatus.ComponentIDTemplate = obj.Spec.SPIFFE.MTLS.ComponentIDTemplate
+		mtlsStatus.ExtraArtifactServers = slices.Clone(obj.Spec.SPIFFE.MTLS.ExtraArtifactServers)
 	}
-	return &fluxcdv1.SPIFFEStatus{MTLS: mtls}
+	return &fluxcdv1.SPIFFEStatus{MTLS: mtlsStatus}
 }
 
 // finalizeStatus updates the object status and conditions.

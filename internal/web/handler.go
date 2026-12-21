@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	fluxspiffe "github.com/fluxcd/pkg/spiffe"
 	"github.com/go-logr/logr"
+	"github.com/spiffe/go-spiffe/v2/mtls"
 	"golang.org/x/sync/singleflight"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/tools/record"
@@ -27,7 +27,7 @@ type Handler struct {
 	conf          *fluxcdv1.WebConfigSpec
 	kubeClient    *kubeclient.Client
 	eventRecorder record.EventRecorder
-	spiffeSource  fluxspiffe.TLSSource
+	spiffeSource  mtls.Source
 	version       string
 	statusManager string
 	namespace     string
@@ -72,7 +72,7 @@ type HandlerOption func(*Handler)
 
 // withSPIFFESource sets the SPIFFE Workload API source used to download
 // artifacts from Flux artifact servers when FluxInstance mTLS is enabled.
-func withSPIFFESource(source fluxspiffe.TLSSource) HandlerOption {
+func withSPIFFESource(source mtls.Source) HandlerOption {
 	return func(h *Handler) {
 		h.spiffeSource = source
 	}

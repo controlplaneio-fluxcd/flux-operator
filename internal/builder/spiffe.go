@@ -24,6 +24,7 @@ var (
 	spiffeWorkloadAPIEndpointRegexp = regexp.MustCompile(`^(?:unix:(?:///[!$&->@-~]+|/[!$&-.0->@-~][!$&->@-~]*)|tcp://(?:[0-9]{1,3}(?:\.[0-9]{1,3}){3}|\[[0-9a-fA-F:.]+\]):[0-9]{1,5})$`)
 	spiffeCSIDriverRegexp           = regexp.MustCompile(`^[a-zA-Z0-9](?:[-a-zA-Z0-9]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[-a-zA-Z0-9]*[a-zA-Z0-9])?)*$`)
 	spiffeBrokerAPIEndpointRegexp   = regexp.MustCompile(`^[!-~]+$`)
+	spiffeBrokerAPIURIRegexp        = regexp.MustCompile(`^(?:unix:(?:///[!$&->@-~]+|/[!$&-.0->@-~][!$&->@-~]*)|tcp://(?:[0-9]{1,3}(?:\.[0-9]{1,3}){3}|\[[0-9a-fA-F:.]+\]|[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*):[0-9]{1,5})$`)
 )
 
 const (
@@ -118,7 +119,11 @@ func (o *Options) ValidateAndApplySPIFFEConfig(instance *fluxcdv1.FluxInstance) 
 		return fmt.Errorf(".spec.spiffe requires Flux >= 2.10.0, please remove .spec.spiffe before using an older Flux version")
 	}
 
-	if err := validateSPIFFE(spiffe); err != nil {
+	requireStandardBrokerEndpoint, err := checkVersionAgainstConstraint(version, ">= 2.11.0")
+	if err != nil {
+		return err
+	}
+	if err := validateSPIFFE(spiffe, requireStandardBrokerEndpoint); err != nil {
 		return err
 	}
 
@@ -156,7 +161,7 @@ func (o *Options) ValidateAndApplySPIFFEConfig(instance *fluxcdv1.FluxInstance) 
 }
 
 // validateSPIFFE validates the SPIFFE endpoints and CSI driver.
-func validateSPIFFE(spiffe *fluxcdv1.SPIFFE) error {
+func validateSPIFFE(spiffe *fluxcdv1.SPIFFE, requireStandardBrokerEndpoint bool) error {
 	api := spiffe.WorkloadAPI
 	if len(api.Endpoint) > spiffeEndpointMaxLength || !spiffeWorkloadAPIEndpointRegexp.MatchString(api.Endpoint) {
 		return fmt.Errorf(".spec.spiffe.workloadAPI.endpoint '%s' must be in the form 'unix:///<path>', 'unix:/<path>' or 'tcp://<ip>:<port>'", api.Endpoint)
@@ -177,9 +182,23 @@ func validateSPIFFE(spiffe *fluxcdv1.SPIFFE) error {
 				"without '..' segments when csiDriver is set", spiffeVolumeMountPath)
 		}
 	}
-	if broker := spiffe.BrokerAPI; broker != nil &&
-		(len(broker.Endpoint) > spiffeEndpointMaxLength || !spiffeBrokerAPIEndpointRegexp.MatchString(broker.Endpoint)) {
-		return fmt.Errorf(".spec.spiffe.brokerAPI.endpoint '%s' must be non-empty printable ASCII without spaces", broker.Endpoint)
+	if broker := spiffe.BrokerAPI; broker != nil {
+		if requireStandardBrokerEndpoint {
+			if len(broker.Endpoint) > spiffeEndpointMaxLength || !spiffeBrokerAPIURIRegexp.MatchString(broker.Endpoint) {
+				return fmt.Errorf(".spec.spiffe.brokerAPI.endpoint '%s' must be in the form 'unix:///<path>' or 'tcp://<host>:<port>'", broker.Endpoint)
+			}
+			if hostPort, ok := strings.CutPrefix(broker.Endpoint, "tcp://"); ok {
+				_, port, err := net.SplitHostPort(hostPort)
+				if err != nil {
+					return fmt.Errorf(".spec.spiffe.brokerAPI.endpoint '%s' is invalid: %w", broker.Endpoint, err)
+				}
+				if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+					return fmt.Errorf(".spec.spiffe.brokerAPI.endpoint '%s' is invalid: port '%s' is not between 1 and 65535", broker.Endpoint, port)
+				}
+			}
+		} else if len(broker.Endpoint) > spiffeEndpointMaxLength || !spiffeBrokerAPIEndpointRegexp.MatchString(broker.Endpoint) {
+			return fmt.Errorf(".spec.spiffe.brokerAPI.endpoint '%s' must be non-empty printable ASCII without spaces", broker.Endpoint)
+		}
 	}
 	return nil
 }

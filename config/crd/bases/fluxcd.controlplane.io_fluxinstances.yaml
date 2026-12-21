@@ -380,8 +380,11 @@ spec:
                     properties:
                       endpoint:
                         description: |-
-                          Endpoint is the address of the SPIFFE Broker API endpoint,
-                          e.g. 'dns:///spiffe-broker.example.com:443'.
+                          Endpoint is the address of the SPIFFE Broker API endpoint.
+                          For Flux 2.10, legacy gRPC targets such as
+                          'dns:///spiffe-broker.example.com:443' are supported. For Flux 2.11
+                          and later, it must be an RFC 3986 URI with either a unix or tcp
+                          scheme, e.g. 'tcp://spiffe-broker.example.com:443'.
                           The flux-operator pod accepts the same --spiffe-broker-endpoint flag
                           as the Flux controllers. For OLM installations, the endpoint can be
                           set with the SPIFFE_BROKER_ENDPOINT environment variable.

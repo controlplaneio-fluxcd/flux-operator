@@ -14,8 +14,9 @@ import (
 	"sync"
 
 	"github.com/fluxcd/pkg/runtime/events"
-	fluxspiffe "github.com/fluxcd/pkg/spiffe"
+	"github.com/fluxcd/pkg/spiffe"
 	"github.com/go-logr/logr"
+	"github.com/spiffe/go-spiffe/v2/mtls"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -39,7 +40,7 @@ func Address(namespace, clusterDomain string) string {
 type options struct {
 	fluxInstance *fluxcdv1.FluxInstance
 	client       client.Client
-	spiffeSource fluxspiffe.TLSSource
+	spiffeSource mtls.Source
 }
 
 // Option configures New.
@@ -62,7 +63,7 @@ func WithClient(c client.Client) Option {
 
 // WithSPIFFESource sets the SPIFFE source used for mTLS with
 // notification-controller.
-func WithSPIFFESource(source fluxspiffe.TLSSource) Option {
+func WithSPIFFESource(source mtls.Source) Option {
 	return func(o *options) {
 		o.spiffeSource = source
 	}
@@ -149,12 +150,12 @@ func New(ctx context.Context, base record.EventRecorder, scheme *runtime.Scheme,
 // set. It returns false when it falls back to Kubernetes-only events, which
 // must not be cached.
 func buildRecorder(log logr.Logger, base record.EventRecorder, scheme *runtime.Scheme,
-	eventsAddr, peer string, source fluxspiffe.TLSSource) (events.Recorder, bool) {
+	eventsAddr, peer string, source mtls.Source) (events.Recorder, bool) {
 	ok := true
 	var tlsConfig *tls.Config
 	if peer != "" {
 		var err error
-		tlsConfig, err = fluxspiffe.BuildTLSConfig(source, peer)
+		tlsConfig, err = spiffe.BuildTLSConfig(source, peer)
 		if err != nil {
 			spiffeDisabledWarning.Do(func() {
 				log.Error(err, "external events are disabled until the SPIFFE configuration is fixed")
@@ -180,7 +181,7 @@ func buildRecorder(log logr.Logger, base record.EventRecorder, scheme *runtime.S
 
 // eventMTLS returns the notification-controller SPIFFE ID and the mTLS part
 // of the recorder key, both empty when mTLS is not applied.
-func eventMTLS(source fluxspiffe.TLSSource, fluxInstance *fluxcdv1.FluxInstance) (string, string, error) {
+func eventMTLS(source mtls.Source, fluxInstance *fluxcdv1.FluxInstance) (string, string, error) {
 	peer, err := internalspiffe.EventServerPeer(source, fluxInstance)
 	if err != nil || peer == "" {
 		return "", "", err

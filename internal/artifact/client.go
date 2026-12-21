@@ -15,7 +15,8 @@ import (
 	"sync"
 	"time"
 
-	fluxspiffe "github.com/fluxcd/pkg/spiffe"
+	"github.com/fluxcd/pkg/spiffe"
+	"github.com/spiffe/go-spiffe/v2/mtls"
 
 	internalspiffe "github.com/controlplaneio-fluxcd/flux-operator/internal/spiffe"
 )
@@ -80,7 +81,7 @@ type mtlsClientCache struct {
 // need no rebuild, as they are read on every handshake. spiffe://self peers
 // are bound to the local trust domain at build time, so a trust domain
 // change rebuilds the client.
-func (c *mtlsClientCache) get(base *http.Client, source fluxspiffe.TLSSource, peers []string) (*http.Client, error) {
+func (c *mtlsClientCache) get(base *http.Client, source mtls.Source, peers []string) (*http.Client, error) {
 	sorted := slices.Clone(peers)
 	slices.Sort(sorted)
 	key := strings.Join(sorted, ",")
@@ -103,7 +104,7 @@ func (c *mtlsClientCache) get(base *http.Client, source fluxspiffe.TLSSource, pe
 	build := c.buildClient
 	if build == nil {
 		build = func(peers []string) (*http.Client, error) {
-			tlsConfig, err := fluxspiffe.BuildTLSConfig(source, peers...)
+			tlsConfig, err := spiffe.BuildTLSConfig(source, peers...)
 			if err != nil {
 				return nil, err
 			}

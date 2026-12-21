@@ -152,7 +152,7 @@ spiffe:
     endpoint: "unix:///spiffe-workload-api/agent.sock"
     csiDriver: "csi.spiffe.io"
   brokerAPI:
-    endpoint: "dns:///spiffe-broker.example.com:443"
+    endpoint: "tcp://spiffe-broker.example.com:443"
     ids:
       - "spiffe://example.org/broker/"
 ```
@@ -160,6 +160,14 @@ spiffe:
 The chart configures the `SPIFFE_ENDPOINT_SOCKET` environment variable, the
 `--spiffe-broker-endpoint` and `--spiffe-broker-id` flags, and, when
 `csiDriver` is set, the SPIFFE CSI volume and mount.
+
+The flux-operator pod's own `--spiffe-broker-endpoint` flag requires an RFC
+3986 URI with either a `tcp` or `unix` scheme, e.g.
+`tcp://spiffe-broker.example.com:443`. For OLM installations, the
+`SPIFFE_BROKER_SOCKET` environment variable is used as a fallback when
+`SPIFFE_BROKER_ENDPOINT` is unset. For FluxInstance objects targeting Flux
+2.10, `.spec.spiffe.brokerAPI.endpoint` continues to accept legacy gRPC
+targets such as `dns:///spiffe-broker.example.com:443`.
 
 The `csiDriver` field is optional and opt-in. Omit it when the Workload API
 socket is mounted into the operator pod by other means.
@@ -183,7 +191,7 @@ spec:
       - name: SPIFFE_ENDPOINT_SOCKET
         value: "unix:///spiffe-workload-api/agent.sock"
       - name: SPIFFE_BROKER_ENDPOINT
-        value: "dns:///spiffe-broker.example.com:443"
+        value: "tcp://spiffe-broker.example.com:443"
       - name: SPIFFE_BROKER_IDS
         value: "spiffe://example.org/broker/,spiffe://example.org/backup-broker/"
       - name: AUTHORIZED_WEB_UI_CLIENT_SPIFFE_IDS

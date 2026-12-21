@@ -33,12 +33,12 @@ import (
 	"github.com/fluxcd/pkg/runtime/conditions"
 	"github.com/fluxcd/pkg/runtime/patch"
 	"github.com/fluxcd/pkg/runtime/secrets"
-	fluxspiffe "github.com/fluxcd/pkg/spiffe"
-	spiffebroker "github.com/fluxcd/pkg/spiffe/brokerapi"
 	kauth "github.com/google/go-containerregistry/pkg/authn/kubernetes"
 	"github.com/google/go-containerregistry/pkg/crane"
 	"github.com/hashicorp/go-retryablehttp"
 	"github.com/opencontainers/go-digest"
+	"github.com/spiffe/go-spiffe/v2/exp/brokerapi"
+	"github.com/spiffe/go-spiffe/v2/mtls"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -80,8 +80,8 @@ type ResourceSetInputProviderReconciler struct {
 
 	// SPIFFESource is used only by the event notifier. Object identity
 	// credentials are acquired through the pre-built SPIFFEBroker client.
-	SPIFFESource fluxspiffe.TLSSource
-	SPIFFEBroker spiffebroker.Interface
+	SPIFFESource mtls.Source
+	SPIFFEBroker *brokerapi.Client
 }
 
 // +kubebuilder:rbac:groups=fluxcd.controlplane.io,resources=resourcesetinputproviders,verbs=get;list;watch;create;update;patch;delete

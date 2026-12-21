@@ -24,9 +24,10 @@ import (
 	"github.com/fluxcd/pkg/runtime/logger"
 	"github.com/fluxcd/pkg/runtime/pprof"
 	"github.com/fluxcd/pkg/runtime/probes"
-	fluxspiffe "github.com/fluxcd/pkg/spiffe"
-	spiffebroker "github.com/fluxcd/pkg/spiffe/brokerapi"
+	"github.com/fluxcd/pkg/spiffe"
 	flag "github.com/spf13/pflag"
+	"github.com/spiffe/go-spiffe/v2/exp/brokerapi"
+	"github.com/spiffe/go-spiffe/v2/mtls"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -144,9 +145,9 @@ func main() {
 		"The path to the configuration file for the web server.")
 	flag.StringVar(&webConfigSecretName, "web-config-secret-name", "",
 		"The name of the Kubernetes Secret containing the web server configuration.")
-	flag.StringVar(&spiffeBrokerEndpoint, fluxspiffe.ControllerFlagSPIFFEBrokerEndpoint, "",
+	flag.StringVar(&spiffeBrokerEndpoint, spiffe.ControllerFlagSPIFFEBrokerEndpoint, "",
 		"The SPIFFE Broker API endpoint.")
-	flag.StringArrayVar(&spiffeBrokerIDs, fluxspiffe.ControllerFlagSPIFFEBrokerID, []string{},
+	flag.StringArrayVar(&spiffeBrokerIDs, spiffe.ControllerFlagSPIFFEBrokerID, []string{},
 		"SPIFFE ID or prefix of the SPIFFE Broker API endpoint. Can be specified multiple times.")
 	flag.StringArrayVar(&authorizedWebUIClients, "authorized-web-ui-client-spiffe-id", []string{},
 		"SPIFFE ID or prefix of an authorized web UI client. Can be specified multiple times.")
@@ -286,7 +287,7 @@ func main() {
 			}
 		}()
 	}
-	var spiffeTLSSource fluxspiffe.TLSSource
+	var spiffeTLSSource mtls.Source
 	if spiffeSource != nil {
 		spiffeTLSSource = spiffeSource
 	}
@@ -301,7 +302,7 @@ func main() {
 				"invalid web UI SPIFFE configuration")
 			os.Exit(1)
 		}
-		tlsConfig, err := fluxspiffe.BuildTLSConfig(spiffeSource, authorizedWebUIClients...)
+		tlsConfig, err := spiffe.BuildTLSConfig(spiffeSource, authorizedWebUIClients...)
 		if err != nil {
 			setupLog.Error(err, "failed to initialize web UI SPIFFE TLS configuration")
 			os.Exit(1)
@@ -312,10 +313,14 @@ func main() {
 	// Initialize the SPIFFE Broker API client for the ResourceSetInputProvider
 	// controller when the endpoint and IDs are configured. The web server in
 	// standalone mode only needs the Workload API.
-	var spiffeBroker spiffebroker.Interface
-	if !webServerOnly && (spiffeBrokerEndpoint != "" || len(spiffeBrokerIDs) > 0) {
+	var spiffeBroker *brokerapi.Client
+	brokerEndpoint := spiffeBrokerEndpoint
+	if brokerEndpoint == "" {
+		brokerEndpoint = os.Getenv(brokerapi.SocketEnv)
+	}
+	if !webServerOnly && (brokerEndpoint != "" || len(spiffeBrokerIDs) > 0) {
 		switch {
-		case spiffeBrokerEndpoint == "" || len(spiffeBrokerIDs) == 0:
+		case brokerEndpoint == "" || len(spiffeBrokerIDs) == 0:
 			setupLog.Error(errors.New("SPIFFE Broker API endpoint and IDs must be set together"),
 				"invalid SPIFFE Broker API configuration")
 			os.Exit(1)
@@ -324,7 +329,11 @@ func main() {
 				"invalid SPIFFE Broker API configuration")
 			os.Exit(1)
 		default:
-			brokerClient, err := spiffebroker.New(spiffeBrokerEndpoint, spiffeBrokerIDs, spiffeSource)
+			var opts []brokerapi.ClientOption
+			if brokerEndpoint != "" {
+				opts = append(opts, brokerapi.WithAddr(brokerEndpoint))
+			}
+			brokerClient, err := spiffe.NewBrokerAPIClient(ctx, spiffeBrokerIDs, spiffeSource, opts...)
 			if err != nil {
 				setupLog.Error(err, "failed to initialize SPIFFE Broker API client")
 				os.Exit(1)

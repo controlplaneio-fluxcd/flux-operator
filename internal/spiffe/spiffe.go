@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	fluxspiffe "github.com/fluxcd/pkg/spiffe"
+	"github.com/spiffe/go-spiffe/v2/mtls"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	fluxcdv1 "github.com/controlplaneio-fluxcd/flux-operator/api/v1"
@@ -112,8 +112,8 @@ func ArtifactServerIDs(instance *fluxcdv1.FluxInstance) []string {
 	if !AppliedMTLSEnabled(instance) {
 		return nil
 	}
-	mtls := instance.Status.SPIFFE.MTLS
-	return ArtifactServers(mtls.ComponentIDTemplate, AppliedComponents(instance), mtls.ExtraArtifactServers)
+	mtlsStatus := instance.Status.SPIFFE.MTLS
+	return ArtifactServers(mtlsStatus.ComponentIDTemplate, AppliedComponents(instance), mtlsStatus.ExtraArtifactServers)
 }
 
 // NotificationServerID returns the SPIFFE ID of the applied
@@ -134,7 +134,7 @@ func IsSelfTrustDomainPeer(peer string) bool {
 // ArtifactServerPeers returns the artifact server SPIFFE IDs when mTLS is
 // applied, or nil when it isn't or no FluxInstance exists.
 // The FluxInstance is fetched when instance is nil.
-func ArtifactServerPeers(ctx context.Context, c client.Client, source fluxspiffe.TLSSource,
+func ArtifactServerPeers(ctx context.Context, c client.Client, source mtls.Source,
 	instance *fluxcdv1.FluxInstance) ([]string, error) {
 	instance, err := GetFluxInstance(ctx, c, instance)
 	if errors.Is(err, ErrNoFluxInstance) {
@@ -159,7 +159,7 @@ func ArtifactServerPeers(ctx context.Context, c client.Client, source fluxspiffe
 
 // EventServerPeer returns the notification-controller SPIFFE ID when mTLS
 // is applied, or an empty string when it isn't.
-func EventServerPeer(source fluxspiffe.TLSSource, instance *fluxcdv1.FluxInstance) (string, error) {
+func EventServerPeer(source mtls.Source, instance *fluxcdv1.FluxInstance) (string, error) {
 	if !AppliedMTLSEnabled(instance) {
 		return "", nil
 	}

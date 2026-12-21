@@ -319,6 +319,7 @@ func TestSPIFFE_BrokerAPI(t *testing.T) {
 func TestSPIFFE_Validation(t *testing.T) {
 	testCases := []struct {
 		name    string
+		version string
 		spiffe  *fluxcdv1.SPIFFE
 		wantErr string
 	}{
@@ -368,6 +369,47 @@ func TestSPIFFE_Validation(t *testing.T) {
 				BrokerAPI:   &fluxcdv1.BrokerAPI{IDs: []string{"spiffe://example.org/broker"}},
 			},
 			wantErr: ".spec.spiffe.brokerAPI.endpoint",
+		},
+		{
+			name: "broker API endpoint with legacy dns scheme in Flux 2.10",
+			spiffe: &fluxcdv1.SPIFFE{
+				WorkloadAPI: fluxcdv1.WorkloadAPI{Endpoint: "unix:///spiffe-workload-api/agent.sock"},
+				BrokerAPI:   &fluxcdv1.BrokerAPI{Endpoint: "dns:///spiffe-broker.example.com:443", IDs: []string{"spiffe://example.org/broker"}},
+			},
+		},
+		{
+			name:    "broker API endpoint with legacy dns scheme in Flux 2.11",
+			version: "v2.11.0",
+			spiffe: &fluxcdv1.SPIFFE{
+				WorkloadAPI: fluxcdv1.WorkloadAPI{Endpoint: "unix:///spiffe-workload-api/agent.sock"},
+				BrokerAPI:   &fluxcdv1.BrokerAPI{Endpoint: "dns:///spiffe-broker.example.com:443", IDs: []string{"spiffe://example.org/broker"}},
+			},
+			wantErr: ".spec.spiffe.brokerAPI.endpoint",
+		},
+		{
+			name:    "broker API endpoint with DNS name in Flux 2.11",
+			version: "v2.11.0",
+			spiffe: &fluxcdv1.SPIFFE{
+				WorkloadAPI: fluxcdv1.WorkloadAPI{Endpoint: "unix:///spiffe-workload-api/agent.sock"},
+				BrokerAPI:   &fluxcdv1.BrokerAPI{Endpoint: "tcp://spiffe-broker.example.com:443", IDs: []string{"spiffe://example.org/broker"}},
+			},
+		},
+		{
+			name:    "broker API endpoint with unix socket in Flux 2.11",
+			version: "v2.11.0",
+			spiffe: &fluxcdv1.SPIFFE{
+				WorkloadAPI: fluxcdv1.WorkloadAPI{Endpoint: "unix:///spiffe-workload-api/agent.sock"},
+				BrokerAPI:   &fluxcdv1.BrokerAPI{Endpoint: "unix:///run/spire/broker.sock", IDs: []string{"spiffe://example.org/broker"}},
+			},
+		},
+		{
+			name:    "broker API endpoint with port out of range in Flux 2.11",
+			version: "v2.11.0",
+			spiffe: &fluxcdv1.SPIFFE{
+				WorkloadAPI: fluxcdv1.WorkloadAPI{Endpoint: "unix:///spiffe-workload-api/agent.sock"},
+				BrokerAPI:   &fluxcdv1.BrokerAPI{Endpoint: "tcp://spiffe-broker.example.com:99999", IDs: []string{"spiffe://example.org/broker"}},
+			},
+			wantErr: "is invalid",
 		},
 		{
 			name: "invalid tcp IPv4 address",
@@ -526,6 +568,9 @@ func TestSPIFFE_Validation(t *testing.T) {
 
 			options := MakeDefaultOptions()
 			options.Version = "v2.10.0"
+			if tc.version != "" {
+				options.Version = tc.version
+			}
 			options.Components = instance.GetComponents()
 
 			err := options.ValidateAndApplySPIFFEConfig(instance)

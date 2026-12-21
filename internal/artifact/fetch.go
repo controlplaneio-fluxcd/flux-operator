@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"strings"
 
-	fluxspiffe "github.com/fluxcd/pkg/spiffe"
+	"github.com/spiffe/go-spiffe/v2/mtls"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	internalspiffe "github.com/controlplaneio-fluxcd/flux-operator/internal/spiffe"
@@ -29,13 +29,13 @@ var ErrTooLarge = errors.New("artifact exceeds maximum download size")
 // Fetcher selects the transport according to the applied FluxInstance settings.
 type Fetcher struct {
 	client     *http.Client
-	tlsSource  fluxspiffe.TLSSource
+	tlsSource  mtls.Source
 	kubeClient client.Client
 	cache      mtlsClientCache
 }
 
 // NewFetcher creates a fetcher sharing connections across downloads.
-func NewFetcher(httpClient *http.Client, tlsSource fluxspiffe.TLSSource, kubeClient client.Client) *Fetcher {
+func NewFetcher(httpClient *http.Client, tlsSource mtls.Source, kubeClient client.Client) *Fetcher {
 	return &Fetcher{client: httpClient, tlsSource: tlsSource, kubeClient: kubeClient}
 }
 
