@@ -20,6 +20,7 @@ export default defineConfig(() => {
       outDir: 'dist',
       emptyOutDir: true,
       assetsDir: 'assets',
+      chunkSizeWarningLimit: 600,
       rollupOptions: {
         output: {
           manualChunks: undefined,
