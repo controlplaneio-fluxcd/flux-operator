@@ -442,7 +442,7 @@ metadata:
 spec:
   dependsOn:
     - apiVersion: v1
-      kind: Secret
+      kind: "%[4]s"
       name: gate
       namespace: "%[3]s"
       ready: true
@@ -460,18 +460,35 @@ spec:
 		name           string
 		resourceSet    string
 		depNamespace   string
+		depKind        string
 		expectedReason string
 	}{
 		{
 			name:           "same namespace",
 			resourceSet:    "tenants-local",
 			depNamespace:   ns.Name,
+			depKind:        "Secret",
 			expectedReason: meta.ReconciliationSucceededReason,
 		},
 		{
 			name:           "other namespace",
 			resourceSet:    "tenants-remote",
 			depNamespace:   otherNs.Name,
+			depKind:        "Secret",
+			expectedReason: meta.DependencyNotReadyReason,
+		},
+		{
+			name:           "same namespace with lowercase kind",
+			resourceSet:    "tenants-local-lowercase",
+			depNamespace:   ns.Name,
+			depKind:        "secret",
+			expectedReason: meta.ReconciliationSucceededReason,
+		},
+		{
+			name:           "other namespace with lowercase kind",
+			resourceSet:    "tenants-remote-lowercase",
+			depNamespace:   otherNs.Name,
+			depKind:        "secret",
 			expectedReason: meta.DependencyNotReadyReason,
 		},
 	}
@@ -480,7 +497,7 @@ spec:
 		t.Run(tt.name, func(t *testing.T) {
 			g := NewWithT(t)
 
-			objDef := fmt.Sprintf(objDefTmpl, tt.resourceSet, ns.Name, tt.depNamespace)
+			objDef := fmt.Sprintf(objDefTmpl, tt.resourceSet, ns.Name, tt.depNamespace, tt.depKind)
 			obj := &fluxcdv1.ResourceSet{}
 			err := yaml.Unmarshal([]byte(objDef), obj)
 			g.Expect(err).ToNot(HaveOccurred())

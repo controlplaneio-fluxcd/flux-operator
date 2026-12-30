@@ -7,8 +7,8 @@ description: Flux Status Web UI user management guide.
 
 By default, the Flux Operator exposes the Web UI without authentication,
 providing read-only access to all Flux resources in the cluster.
-Users can view the current state of Flux reconcilers
-and their managed resources, but cannot access sensitive data such as Kubernetes Secrets and ConfigMaps.
+Users can view the current state of Flux reconcilers and their managed resources, including
+the manifests of Kubernetes objects such as ConfigMaps with their data. The values of Kubernetes Secrets are masked.
 
 We recommend restricting access to the Web UI using [Single Sign-On](#single-sign-on)
 and Kubernetes Role-Based Access Control (RBAC) policies.

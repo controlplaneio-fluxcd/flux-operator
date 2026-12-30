@@ -440,6 +440,31 @@ func TestMaskSecret(t *testing.T) {
 			},
 		},
 		{
+			name: "masks data values of a lowercase kind",
+			input: map[string]any{
+				"apiVersion": "v1",
+				"kind":       "secret",
+				"metadata": map[string]any{
+					"name":      "test",
+					"namespace": "default",
+				},
+				"data": map[string]any{
+					"username": "YWRtaW4=",
+				},
+			},
+			expected: map[string]any{
+				"apiVersion": "v1",
+				"kind":       "secret",
+				"metadata": map[string]any{
+					"name":      "test",
+					"namespace": "default",
+				},
+				"data": map[string]any{
+					"username": "***redacted***",
+				},
+			},
+		},
+		{
 			name: "masks non-string data values regardless of type",
 			input: map[string]any{
 				"apiVersion": "v1",

@@ -18,6 +18,7 @@ import (
 	"github.com/fluxcd/pkg/ssa/normalize"
 	ssautil "github.com/fluxcd/pkg/ssa/utils"
 	"github.com/wI2L/jsondiff"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -84,7 +85,8 @@ func (k *Client) Patch(ctx context.Context, req PatchRequest) (string, error) {
 	live := &unstructured.Unstructured{}
 	live.SetGroupVersionKind(req.GVK)
 	key := ctrlclient.ObjectKey{Namespace: req.Namespace, Name: req.Name}
-	isSecret := req.GVK.Group == "" && req.GVK.Version == "v1" && req.GVK.Kind == "Secret"
+	// The REST mapper also resolves lowercase kinds, so match the kind case-insensitively.
+	isSecret := req.GVK.Group == "" && req.GVK.Version == "v1" && strings.EqualFold(req.GVK.Kind, "Secret")
 	getErr := k.Client.Get(ctx, key, live)
 	if err := ctrlclient.IgnoreNotFound(getErr); err != nil {
 		if isSecret {
@@ -159,6 +161,10 @@ func (k *Client) Patch(ctx context.Context, req PatchRequest) (string, error) {
 		unstructured.RemoveNestedField(object.Object, "metadata", "managedFields")
 		unstructured.RemoveNestedField(object.Object, "metadata", "resourceVersion")
 		unstructured.RemoveNestedField(object.Object, "metadata", "generation")
+		if isSecret {
+			// The kubectl last-applied annotation contains a full copy of the object.
+			unstructured.RemoveNestedField(object.Object, "metadata", "annotations", corev1.LastAppliedConfigAnnotation)
+		}
 	}
 	if err := normalize.DryRunUnstructured(patchedForDiff); err != nil {
 		return "", fmt.Errorf("unable to normalize patched object: %w", err)

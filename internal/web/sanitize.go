@@ -82,9 +82,11 @@ func cleanObjectForExport(obj *unstructured.Unstructured, keepStatus bool) {
 }
 
 // maskSecretValues redacts the values of a Kubernetes Secret's data fields in place,
-// keeping the keys. It is a no-op for non-Secret objects.
+// keeping the keys. It is a no-op for non-Secret objects. The kind is matched
+// case-insensitively because the REST mapper also resolves lowercase kinds and the
+// client keeps the kind as it was requested.
 func maskSecretValues(obj *unstructured.Unstructured) {
-	if obj.GetKind() != "Secret" {
+	if !strings.EqualFold(obj.GetKind(), "Secret") {
 		return
 	}
 

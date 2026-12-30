@@ -16,6 +16,7 @@ import (
 	"github.com/fluxcd/pkg/ssa/normalize"
 	ssautil "github.com/fluxcd/pkg/ssa/utils"
 	"github.com/wI2L/jsondiff"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -308,6 +309,12 @@ func diffPatch(live, merged *unstructured.Unstructured, ignoreRules []ssadiff.Ig
 	}
 	filteredLive := live.DeepCopy()
 	filteredMerged := merged.DeepCopy()
+	if ssautil.IsSecret(merged) {
+		// The kubectl last-applied annotation contains a full copy of the object.
+		for _, object := range []*unstructured.Unstructured{filteredLive, filteredMerged} {
+			unstructured.RemoveNestedField(object.Object, "metadata", "annotations", corev1.LastAppliedConfigAnnotation)
+		}
+	}
 	if err := removeDiffIgnoredFields(merged, []*unstructured.Unstructured{filteredLive, filteredMerged}, ignoreRules); err != nil {
 		return nil, err
 	}
