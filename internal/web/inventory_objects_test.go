@@ -78,6 +78,30 @@ func TestGetInventoryObjects_StatusAndManifest(t *testing.T) {
 	g.Expect(meta).NotTo(HaveKey("uid"))
 }
 
+func TestGetInventoryObjects_KindCase(t *testing.T) {
+	g := NewWithT(t)
+
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "inv-kind-case", Namespace: "default"},
+		Data:       map[string][]byte{"key": []byte("value")},
+	}
+	g.Expect(testClient.Create(ctx, secret)).To(Succeed())
+	defer testClient.Delete(ctx, secret)
+
+	handler := &Handler{kubeClient: kubeClient, version: "v1.0.0", statusManager: "test", namespace: "flux-system"}
+
+	results := handler.GetInventoryObjects(ctx, []InventoryObjectItem{
+		{APIVersion: "v1", Kind: "Secret", Namespace: "default", Name: "inv-kind-case"},
+		{APIVersion: "v1", Kind: "secret", Namespace: "default", Name: "inv-kind-case"},
+	}, false, nil)
+
+	g.Expect(results).To(HaveLen(2))
+	for _, result := range results {
+		g.Expect(result.Error).To(BeEmpty())
+		g.Expect(result.Object).To(HaveKeyWithValue("data", map[string]any{"key": "***redacted***"}))
+	}
+}
+
 func TestGetInventoryObjects_StatusOnly(t *testing.T) {
 	g := NewWithT(t)
 

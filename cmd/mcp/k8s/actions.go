@@ -84,7 +84,8 @@ func (k *Client) Patch(ctx context.Context, req PatchRequest) (string, error) {
 	live := &unstructured.Unstructured{}
 	live.SetGroupVersionKind(req.GVK)
 	key := ctrlclient.ObjectKey{Namespace: req.Namespace, Name: req.Name}
-	isSecret := req.GVK.Group == "" && req.GVK.Version == "v1" && req.GVK.Kind == "Secret"
+	// The REST mapper also resolves lowercase kinds, so match the kind case-insensitively.
+	isSecret := req.GVK.Group == "" && req.GVK.Version == "v1" && strings.EqualFold(req.GVK.Kind, "Secret")
 	getErr := k.Client.Get(ctx, key, live)
 	if err := ctrlclient.IgnoreNotFound(getErr); err != nil {
 		if isSecret {

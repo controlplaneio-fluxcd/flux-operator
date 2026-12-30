@@ -212,6 +212,38 @@ func TestPatchSecretAndInvalidBodies(t *testing.T) {
 	g.Expect(err.Error()).To(ContainSubstring("unable to parse patch"))
 }
 
+func TestPatchKindCase(t *testing.T) {
+	ctx := context.Background()
+	namespace := createDiffNamespace(t)
+
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "secret", Namespace: namespace},
+		Data:       map[string][]byte{"token": []byte("before")},
+	}
+	NewWithT(t).Expect(testClient.Client.Create(ctx, secret)).To(Succeed())
+
+	for _, kind := range []string{"Secret", "secret"} {
+		t.Run(kind, func(t *testing.T) {
+			g := NewWithT(t)
+			gvk := schema.GroupVersionKind{Version: "v1", Kind: kind}
+
+			output, err := testClient.Patch(ctx, PatchRequest{
+				GVK: gvk, Name: secret.Name, Namespace: namespace,
+				Patch: "data:\n  token: YWZ0ZXI=\n", DryRun: true,
+			})
+			g.Expect(err).NotTo(HaveOccurred())
+			g.Expect(output).To(ContainSubstring("*** (after)"))
+			g.Expect(output).NotTo(ContainSubstring("YWZ0ZXI="))
+
+			_, err = testClient.Patch(ctx, PatchRequest{
+				GVK: gvk, Name: secret.Name, Namespace: namespace,
+				Patch: "data:\n  bad key: YWZ0ZXI=\n", DryRun: true,
+			})
+			g.Expect(err).To(MatchError("unable to patch " + kind + "/" + namespace + "/secret error: Invalid"))
+		})
+	}
+}
+
 func TestPatchFieldsOutsideManifestSurviveApply(t *testing.T) {
 	g := NewWithT(t)
 	ctx := context.Background()
