@@ -72,9 +72,9 @@ jobs:
           go-version: 1.27.x
           cache: false
       - name: Setup Flux CLI
-        uses: fluxcd/flux2/action@23dcfe98fe672acdf44ecd9c60cbac41b57f5de8 #v2.10.1
+        uses: fluxcd/flux2/action@efb8df68d7ecc2ad693d86f8472d27f6b65236ac #v2.10.2
       - name: Setup Flux Schema CLI
-        uses: fluxcd/flux-schema/actions/setup@f4ef1813dc8e5388c0f56bc16d7fe16ecfc0e023 # v0.18.0
+        uses: fluxcd/flux-schema/actions/setup@e7bbf7df6b65276c0b208162ff4d6d6c2ca57eb5 # v0.18.1
       - name: Setup Syft
         uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       - name: Prepare
