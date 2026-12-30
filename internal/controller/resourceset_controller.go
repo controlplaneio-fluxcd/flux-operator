@@ -337,9 +337,10 @@ func (r *ResourceSetReconciler) checkDependencies(ctx context.Context,
 		// Dependencies are read with the operator client, which is not bound by
 		// the ResourceSet service account permissions. Secret data is therefore
 		// only available to readiness expressions when the Secret is in the same
-		// namespace as the ResourceSet.
+		// namespace as the ResourceSet. The kind is matched case-insensitively
+		// because the REST mapper also resolves lowercase kinds.
 		if dep.Namespace != obj.GetNamespace() &&
-			depObj.GetAPIVersion() == "v1" && depObj.GetKind() == kindSecret {
+			depObj.GetAPIVersion() == "v1" && strings.EqualFold(depObj.GetKind(), kindSecret) {
 			unstructured.RemoveNestedField(depObj.Object, "data")
 		}
 
