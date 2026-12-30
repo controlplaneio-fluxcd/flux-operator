@@ -244,6 +244,36 @@ func TestPatchKindCase(t *testing.T) {
 	}
 }
 
+func TestPatchLastAppliedAnnotation(t *testing.T) {
+	g := NewWithT(t)
+	ctx := context.Background()
+	namespace := createDiffNamespace(t)
+
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "secret", Namespace: namespace, Annotations: map[string]string{
+			corev1.LastAppliedConfigAnnotation: `{"apiVersion":"v1","kind":"Secret","data":{"token":"YmVmb3Jl"}}`,
+		}},
+		Data: map[string][]byte{"token": []byte("before")},
+	}
+	g.Expect(testClient.Client.Create(ctx, secret)).To(Succeed())
+
+	// Adding several annotations at once makes the diff replace the whole map.
+	output, err := testClient.Patch(ctx, PatchRequest{
+		GVK: schema.GroupVersionKind{Version: "v1", Kind: "Secret"}, Name: secret.Name, Namespace: namespace,
+		Patch: `{"metadata":{"annotations":{"a":"1","b":"2","c":"3","d":"4","e":"5","f":"6"}}}`,
+	})
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(output).To(ContainSubstring("/metadata/annotations"))
+	g.Expect(output).To(ContainSubstring(`f: "6"`))
+	g.Expect(output).NotTo(ContainSubstring(corev1.LastAppliedConfigAnnotation))
+	g.Expect(output).NotTo(ContainSubstring("YmVmb3Jl"))
+
+	// The annotation is left out of the diff only, the object keeps it.
+	g.Expect(testClient.Client.Get(ctx, ctrlclient.ObjectKeyFromObject(secret), secret)).To(Succeed())
+	g.Expect(secret.Annotations).To(HaveKey(corev1.LastAppliedConfigAnnotation))
+	g.Expect(secret.Annotations).To(HaveKeyWithValue("f", "6"))
+}
+
 func TestPatchFieldsOutsideManifestSurviveApply(t *testing.T) {
 	g := NewWithT(t)
 	ctx := context.Background()
