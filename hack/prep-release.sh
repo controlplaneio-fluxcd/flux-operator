@@ -51,15 +51,19 @@ info "Updating version in kustomization files"
 yq -i '.images[0].newTag = "'"${NEXT_VERSION}"'"' "${REPOSITORY_ROOT}/config/manager/kustomization.yaml"
 yq -i '.images[0].newTag = "'"${NEXT_VERSION}"'"' "${REPOSITORY_ROOT}/config/mcp/kustomization.yaml"
 
-# bump_image pins a CLI Dockerfile base image to the latest semver tag and its digest.
-# Args: <image repository> <build stage name>
+# bump_image pins a CLI Dockerfile base image to a semver tag and its digest.
+# The latest semver tag is used when no tag is given.
+# Args: <image repository> <build stage name> [tag]
 bump_image() {
     local repo="$1"
     local stage="$2"
-    local tag digest
+    local tag="${3:-}"
+    local digest
 
-    tag=$(crane ls "${repo}" 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1) \
-        || fatal "Failed to list tags for ${repo}"
+    if [ -z "${tag}" ]; then
+        tag=$(crane ls "${repo}" 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1) \
+            || fatal "Failed to list tags for ${repo}"
+    fi
     [ -n "${tag}" ] || fatal "No semver tag found for ${repo}"
 
     digest=$(crane digest "${repo}:${tag}") || fatal "Failed to get digest for ${repo}:${tag}"
@@ -74,7 +78,11 @@ info "Bumping base images in cmd/cli/Dockerfile"
 bump_image ghcr.io/fluxcd/flux-cli flux-cli
 bump_image ghcr.io/fluxcd/flux-schema flux-schema
 bump_image ghcr.io/fluxcd/flux-mirror flux-mirror
-bump_image registry.k8s.io/kubectl kubectl
+
+# Keep kubectl on the same Kubernetes version as client-go in go.mod (v0.X.Y -> v1.X.Y).
+KUBECTL_VERSION=$(perl -ne 'print "v1.$1" if m{^\s*k8s\.io/client-go v0\.(\d+\.\d+)\s*$}' "${REPOSITORY_ROOT}/go.mod")
+[ -n "${KUBECTL_VERSION}" ] || fatal "Unable to determine the kubectl version from go.mod"
+bump_image registry.k8s.io/kubectl kubectl "${KUBECTL_VERSION}"
 
 info "Committing all config changes"
 git add --all "config/" "cmd/mcp/toolbox/docindex/" "cmd/mcp/skills/data/" "cmd/mcp/skills/VERSION" "cmd/cli/Dockerfile"
