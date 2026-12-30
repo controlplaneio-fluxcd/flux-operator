@@ -178,6 +178,34 @@ data:
 	g.Expect(output).To(ContainSubstring("ConfigMap/" + namespace + "/immutable recreate (forced, not validated)"))
 }
 
+func TestDiffLastAppliedAnnotation(t *testing.T) {
+	g := NewWithT(t)
+	ctx := context.Background()
+	namespace := createDiffNamespace(t)
+
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "secret", Namespace: namespace, Annotations: map[string]string{
+			corev1.LastAppliedConfigAnnotation: `{"apiVersion":"v1","kind":"Secret","data":{"token":"YmVmb3Jl"}}`,
+		}},
+		Data: map[string][]byte{"token": []byte("before")},
+	}
+	g.Expect(testClient.Client.Create(ctx, secret)).To(Succeed())
+
+	// Adding several annotations at once makes the diff replace the whole map.
+	output, err := testClient.Diff(ctx, DiffRequest{Manifest: fmt.Sprintf(`apiVersion: v1
+kind: Secret
+metadata:
+  name: secret
+  namespace: %s
+  annotations: {a: "1", b: "2", c: "3", d: "4", e: "5", f: "6"}
+`, namespace)})
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(output).To(ContainSubstring("Secret/" + namespace + "/secret update"))
+	g.Expect(output).To(ContainSubstring(`f: "6"`))
+	g.Expect(output).NotTo(ContainSubstring(corev1.LastAppliedConfigAnnotation))
+	g.Expect(output).NotTo(ContainSubstring("YmVmb3Jl"))
+}
+
 func TestDiffHelmReleasePolish(t *testing.T) {
 	g := NewWithT(t)
 	ctx := context.Background()
