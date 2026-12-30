@@ -10,7 +10,7 @@ images:
     digest: sha256:f2f960f66811370b2b6cb3b631aaba602a3659a7df3d1c875a709b9e01c95943
   - name: ghcr.io/controlplaneio-fluxcd/distroless-fips/notification-controller
     newTag: v1.8.4
-    digest: sha256:fe73e1463e01ddfa22b7ee476fa56279e87223ba7a9750bd98f259ee36e6b30e
+    digest: sha256:34c7e233e4078b1a345cb39ff669e9b2899b9b19b9bb47d999bcaca074dafd72
   - name: ghcr.io/controlplaneio-fluxcd/distroless-fips/image-reflector-controller
     newTag: v1.1.2
     digest: sha256:2236624dc27d276b5bf06f72eed68a8c6525f4e8710565bdd2814ecf6f31acbf
@@ -19,4 +19,4 @@ images:
     digest: sha256:a9aecc7566a55adee9872f312acc06efcd2649ea5343ba565a617e542cbf2c70
   - name: ghcr.io/controlplaneio-fluxcd/distroless-fips/source-watcher
     newTag: v2.1.1
-    digest: sha256:99eb7246e0db1f307bd3eb70d33f9eac7d17580b2c6c06fad68a1a40340bf874
+    digest: sha256:4ebbc0385b1c14a72c89dd35035725cb41b263140628692a77a4d95cde164cd4

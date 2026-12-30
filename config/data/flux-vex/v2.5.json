@@ -4,17 +4,25 @@
   "author": "flux-enterprise@control-plane.io",
   "role": "Enterprise Flux Maintainers",
   "timestamp": "2024-02-20T17:26:04.422544+03:00",
-  "last_updated": "2025-04-16T12:20:00.000000+01:00",
-  "version": 2,
+  "last_updated": "2026-12-29T12:00:00.000000+00:00",
+  "version": 3,
   "statements": [
     {
       "vulnerability": {
-        "name": "CVE-2025-66506"
+        "name": "CVE-2025-66506",
+        "aliases": [
+          "GHSA-f83f-xpx7-ffpw"
+        ]
       },
       "timestamp": "2025-12-08T09:40:00Z",
       "products": [
         {
-          "@id": "pkg:golang/github.com/sigstore/fulcio@1.7.1"
+          "@id": "pkg:oci/source-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/github.com/sigstore/fulcio@v1.7.1"
+            }
+          ]
         }
       ],
       "status": "not_affected",
@@ -23,7 +31,10 @@
     },
     {
       "vulnerability": {
-        "name": "CVE-2025-66506"
+        "name": "CVE-2025-66506",
+        "aliases": [
+          "GHSA-f83f-xpx7-ffpw"
+        ]
       },
       "timestamp": "2025-12-08T09:40:00Z",
       "products": [
@@ -37,12 +48,20 @@
     },
     {
       "vulnerability": {
-        "name": "CVE-2025-66564"
+        "name": "CVE-2025-66564",
+        "aliases": [
+          "GHSA-4qg8-fj49-pxjh"
+        ]
       },
       "timestamp": "2025-12-08T09:40:00Z",
       "products": [
         {
-          "@id": "pkg:golang/github.com/sigstore/timestamp-authority@1.2.8"
+          "@id": "pkg:oci/source-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/github.com/sigstore/timestamp-authority@v1.2.8"
+            }
+          ]
         }
       ],
       "status": "not_affected",
@@ -51,7 +70,10 @@
     },
     {
       "vulnerability": {
-        "name": "CVE-2025-66564"
+        "name": "CVE-2025-66564",
+        "aliases": [
+          "GHSA-4qg8-fj49-pxjh"
+        ]
       },
       "timestamp": "2025-12-08T09:40:00Z",
       "products": [
@@ -70,7 +92,52 @@
       "timestamp": "2025-04-16T12:20:00.000000+01:00",
       "products": [
         {
-          "@id": "pkg:apk/alpine/sqlite-libs@3.48.0-r0"
+          "@id": "pkg:oci/source-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/sqlite-libs@3.48.0-r0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/kustomize-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/sqlite-libs@3.48.0-r0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/helm-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/sqlite-libs@3.48.0-r0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/notification-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/sqlite-libs@3.48.0-r0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/image-reflector-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/sqlite-libs@3.48.0-r0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/image-automation-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/sqlite-libs@3.48.0-r0"
+            }
+          ]
         }
       ],
       "status": "not_affected",

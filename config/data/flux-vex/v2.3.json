@@ -4,8 +4,8 @@
   "author": "flux-enterprise@control-plane.io",
   "role": "Enterprise Flux Maintainers",
   "timestamp": "2024-05-23T17:26:04.422544+03:00",
-  "last_updated": "2024-06-17T09:15:06.353901+03:00",
-  "version": 2,
+  "last_updated": "2026-12-29T12:00:00.000000+00:00",
+  "version": 3,
   "statements": [
     {
       "vulnerability": {
@@ -14,16 +14,106 @@
       "timestamp": "2024-06-17T09:15:06.353901+03:00",
       "products": [
         {
-          "@id": "pkg:apk/alpine/libssl3@3.3.0-r2"
+          "@id": "pkg:oci/source-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/libssl3@3.3.0-r2"
+            },
+            {
+              "@id": "pkg:apk/alpine/libssl3"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3@3.3.0-r2"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3"
+            }
+          ]
         },
         {
-          "@id": "pkg:apk/alpine/libssl3"
+          "@id": "pkg:oci/kustomize-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/libssl3@3.3.0-r2"
+            },
+            {
+              "@id": "pkg:apk/alpine/libssl3"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3@3.3.0-r2"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3"
+            }
+          ]
         },
         {
-          "@id": "pkg:apk/alpine/libcrypto3@3.3.0-r2"
+          "@id": "pkg:oci/helm-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/libssl3@3.3.0-r2"
+            },
+            {
+              "@id": "pkg:apk/alpine/libssl3"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3@3.3.0-r2"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3"
+            }
+          ]
         },
         {
-          "@id": "pkg:apk/alpine/libcrypto3"
+          "@id": "pkg:oci/notification-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/libssl3@3.3.0-r2"
+            },
+            {
+              "@id": "pkg:apk/alpine/libssl3"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3@3.3.0-r2"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/image-reflector-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/libssl3@3.3.0-r2"
+            },
+            {
+              "@id": "pkg:apk/alpine/libssl3"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3@3.3.0-r2"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/image-automation-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/libssl3@3.3.0-r2"
+            },
+            {
+              "@id": "pkg:apk/alpine/libssl3"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3@3.3.0-r2"
+            },
+            {
+              "@id": "pkg:apk/alpine/libcrypto3"
+            }
+          ]
         }
       ],
       "status": "not_affected",
@@ -37,22 +127,142 @@
       "timestamp": "2024-06-17T09:15:06.353901+03:00",
       "products": [
         {
-          "@id": "pkg:apk/alpine/busybox@1.36.1-r28"
+          "@id": "pkg:oci/source-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client"
+            }
+          ]
         },
         {
-          "@id": "pkg:apk/alpine/busybox"
+          "@id": "pkg:oci/kustomize-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client"
+            }
+          ]
         },
         {
-          "@id": "pkg:apk/alpine/busybox-binsh@1.36.1-r28"
+          "@id": "pkg:oci/helm-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client"
+            }
+          ]
         },
         {
-          "@id": "pkg:apk/alpine/busybox-binsh"
+          "@id": "pkg:oci/notification-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client"
+            }
+          ]
         },
         {
-          "@id": "pkg:apk/alpine/ssl_client@1.36.1-r28"
+          "@id": "pkg:oci/image-reflector-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client"
+            }
+          ]
         },
         {
-          "@id": "pkg:apk/alpine/ssl_client"
+          "@id": "pkg:oci/image-automation-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client"
+            }
+          ]
         }
       ],
       "status": "not_affected",
@@ -66,22 +276,142 @@
       "timestamp": "2024-06-17T09:15:06.353901+03:00",
       "products": [
         {
-          "@id": "pkg:apk/alpine/busybox@1.36.1-r28"
+          "@id": "pkg:oci/source-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client"
+            }
+          ]
         },
         {
-          "@id": "pkg:apk/alpine/busybox"
+          "@id": "pkg:oci/kustomize-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client"
+            }
+          ]
         },
         {
-          "@id": "pkg:apk/alpine/busybox-binsh@1.36.1-r28"
+          "@id": "pkg:oci/helm-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client"
+            }
+          ]
         },
         {
-          "@id": "pkg:apk/alpine/busybox-binsh"
+          "@id": "pkg:oci/notification-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client"
+            }
+          ]
         },
         {
-          "@id": "pkg:apk/alpine/ssl_client@1.36.1-r28"
+          "@id": "pkg:oci/image-reflector-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client"
+            }
+          ]
         },
         {
-          "@id": "pkg:apk/alpine/ssl_client"
+          "@id": "pkg:oci/image-automation-controller",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.36.1-r28"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client"
+            }
+          ]
         }
       ],
       "status": "not_affected",
