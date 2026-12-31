@@ -19,7 +19,8 @@ var skillsPublishCmd = &cobra.Command{
 	Use:     "publish [repository]",
 	Aliases: []string{"push"},
 	Short:   "Publish skills as an OCI artifact",
-	Long:    `The publish command packages a local skills directory and pushes it to a container registry.`,
+	Long: `The publish command packages a local skills directory and pushes it to a container registry.
+Symlinks are replaced with a copy of their target. Targets outside the Git repository are rejected.`,
 	Example: `  # Publish skills to a ghcr.io repository with keyless signing
   flux-operator skills publish ghcr.io/my-org/agent-skills \
     --tag v1.0.0 \

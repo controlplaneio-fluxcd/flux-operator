@@ -73,6 +73,24 @@ description: A test skill
 		g.Expect(names).To(ConsistOf("my-skill"))
 	})
 
+	t.Run("ignores symlinked skill directories", func(t *testing.T) {
+		g := NewWithT(t)
+		dir := t.TempDir()
+
+		target := filepath.Join(t.TempDir(), "my-skill")
+		g.Expect(os.Mkdir(target, 0o755)).To(Succeed())
+		g.Expect(os.WriteFile(filepath.Join(target, agentops.SkillFileName), []byte(`---
+name: my-skill
+description: A test skill
+---
+`), 0o644)).To(Succeed())
+		g.Expect(os.Symlink(target, filepath.Join(dir, "my-skill"))).To(Succeed())
+
+		names, err := agentops.DiscoverSkills(dir)
+		g.Expect(err).ToNot(HaveOccurred())
+		g.Expect(names).To(BeEmpty())
+	})
+
 	t.Run("errors on name mismatch", func(t *testing.T) {
 		g := NewWithT(t)
 		dir := t.TempDir()
