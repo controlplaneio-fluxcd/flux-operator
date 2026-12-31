@@ -103,6 +103,13 @@ By default, the publish command looks for skills in the `skills/` directory
 relative to the current working directory. Git metadata (source URL, revision,
 version, creation timestamp) is automatically captured as OCI annotations during publish.
 
+A skill can use symlinks to include files or directories from elsewhere in the same
+Git repository, for example `skills/my-skill/references/api.md -> ../../../docs/api.md`.
+The publish command replaces each symlink with a copy of its target. Linked scripts stay executable.
+It fails if a target is missing, outside the repository or inside `.git`. If the skills
+are not in a Git repository, the targets must be inside the skills directory.
+Skill directories that are themselves symlinks are ignored.
+
 The `--sign` flag signs the artifact using
 [Sigstore cosign](https://docs.sigstore.dev/cosign/signing/overview/) keyless signing
 (Fulcio certificate + Rekor transparency log). This requires an OIDC token,

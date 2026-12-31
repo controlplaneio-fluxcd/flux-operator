@@ -77,8 +77,8 @@ func PushArtifact(ctx context.Context, repo string, data []byte, opts PushArtifa
 }
 
 // BuildArtifact creates a tar+gzip archive containing only the specified skill
-// directories from srcDir. It strips environment metadata (uid, gid, timestamps)
-// for reproducibility, and skips symlinks and non-regular files.
+// directories from srcDir, with normalized ownership and timestamps. Symlinks
+// are resolved within the closest repository, or within srcDir outside Git.
 func BuildArtifact(srcDir string, skillNames []string) ([]byte, error) {
 	if len(skillNames) == 0 {
 		return nil, fmt.Errorf("no skills to archive")
@@ -88,14 +88,48 @@ func BuildArtifact(srcDir string, skillNames []string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolving source directory: %w", err)
 	}
+	absSrc, err = filepath.EvalSymlinks(absSrc)
+	if err != nil {
+		return nil, fmt.Errorf("resolving source directory: %w", err)
+	}
+	root, err := findRepoRoot(absSrc)
+	if err != nil {
+		return nil, err
+	}
 
+	hasSymlinks := false
 	skills := make(map[string]struct{}, len(skillNames))
 	for _, name := range skillNames {
-		skillDir := filepath.Join(absSrc, name)
-		if _, err := os.Stat(skillDir); err != nil {
+		found, err := checkSymlinks(root, filepath.Join(absSrc, name))
+		if err != nil {
 			return nil, fmt.Errorf("archiving skill %s: %w", name, err)
 		}
+		hasSymlinks = hasSymlinks || found
 		skills[name] = struct{}{}
+	}
+
+	if hasSymlinks {
+		tmp, err := os.MkdirTemp("", "flux-skills-")
+		if err != nil {
+			return nil, fmt.Errorf("creating staging directory: %w", err)
+		}
+		defer os.RemoveAll(tmp)
+
+		// The parent stays private when the stage takes the mode of srcDir.
+		stage := filepath.Join(tmp, "skills")
+		if err := os.Mkdir(stage, 0o700); err != nil {
+			return nil, fmt.Errorf("creating archive root: %w", err)
+		}
+		for name := range skills {
+			src, dst := filepath.Join(absSrc, name), filepath.Join(stage, name)
+			if err := stageSkill(root, src, dst); err != nil {
+				return nil, fmt.Errorf("archiving skill %s: %w", name, err)
+			}
+		}
+		if err := copyDirMode(absSrc, stage); err != nil {
+			return nil, fmt.Errorf("setting staging directory mode: %w", err)
+		}
+		absSrc = stage
 	}
 
 	filter := func(path string, _ os.FileInfo) bool {
@@ -114,6 +148,27 @@ func BuildArtifact(srcDir string, skillNames []string) ([]byte, error) {
 	}
 
 	return buf.Bytes(), nil
+}
+
+// stageSkill copies a skill and its link targets into a new directory.
+func stageSkill(root, src, dst string) error {
+	if err := os.Mkdir(dst, 0o700); err != nil {
+		return err
+	}
+	if err := tar.ResolveSymlinksRoot(root, src, dst); err != nil {
+		return err
+	}
+	return copyDirMode(src, dst)
+}
+
+// copyDirMode applies the permissions of src to dst for the tar header, plus
+// full access for the owner so that dst can be removed.
+func copyDirMode(src, dst string) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	return os.Chmod(dst, info.Mode().Perm()|0o700)
 }
 
 // ParseAnnotations parses a list of key=value strings into a map.

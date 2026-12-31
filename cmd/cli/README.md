@@ -373,6 +373,7 @@ The following commands are available:
 - `flux-operator skills uninstall <repository>`: Uninstall all skills from the specified repository.
     - `--all`: Uninstall all skills from all repositories.
 - `flux-operator skills publish <repository>`: Package a local skills directory and push it as an OCI artifact.
+  Symlinks are replaced with a copy of their target. Targets outside the Git repository are rejected.
     - `--path`: Path to the skills directory (default `skills`).
     - `--tag`: OCI artifact tag, can be specified multiple times (default `latest`).
     - `--diff-tag`: Only push if the contents differ from the specified tag.
