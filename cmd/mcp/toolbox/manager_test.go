@@ -6,6 +6,7 @@ package toolbox
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -50,7 +51,7 @@ func TestManager_RegisterToolsDoesNotPanic(t *testing.T) {
 func TestManager_ToolAnnotations(t *testing.T) {
 	g := NewWithT(t)
 
-	listTools := func(readOnly bool) []*mcp.Tool {
+	listTools := func(readOnly, inCluster bool) []*mcp.Tool {
 		server := mcp.NewServer(&mcp.Implementation{
 			Name:    "flux-operator-mcp",
 			Version: "test-version",
@@ -58,7 +59,7 @@ func TestManager_ToolAnnotations(t *testing.T) {
 			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 		})
 		manager := NewManager(nil, 0, false, readOnly, false)
-		manager.RegisterTools(server, false)
+		manager.RegisterTools(server, inCluster)
 
 		ctx := context.Background()
 		st, ct := mcp.NewInMemoryTransports()
@@ -89,8 +90,8 @@ func TestManager_ToolAnnotations(t *testing.T) {
 		ToolInstallFluxInstance:       {destructive: false, idempotent: true},
 	}
 
-	allTools := listTools(false)
-	readOnlyRegisteredTools := listTools(true)
+	allTools := listTools(false, false)
+	readOnlyRegisteredTools := listTools(true, false)
 	readOnlyAnnotatedNames := make([]string, 0, len(readOnlyRegisteredTools))
 	readOnlyRegisteredNames := make([]string, 0, len(readOnlyRegisteredTools))
 
@@ -120,6 +121,20 @@ func TestManager_ToolAnnotations(t *testing.T) {
 	g.Expect(allTools).To(HaveLen(19))
 	g.Expect(readOnlyAnnotatedNames).To(HaveLen(len(allTools) - len(writeTools)))
 	g.Expect(readOnlyAnnotatedNames).To(ConsistOf(readOnlyRegisteredNames))
+
+	// The tools that exist only in a cluster.
+	var clusterOnlyNames []string
+	for _, tool := range listTools(true, true) {
+		if slices.Contains(readOnlyRegisteredNames, tool.Name) {
+			continue
+		}
+		clusterOnlyNames = append(clusterOnlyNames, tool.Name)
+		g.Expect(tool.Annotations).NotTo(BeNil(), tool.Name)
+		g.Expect(tool.Annotations.ReadOnlyHint).To(BeTrue(), tool.Name)
+		g.Expect(tool.Annotations.IdempotentHint).To(BeTrue(), tool.Name)
+		g.Expect(tool.Annotations.DestructiveHint).To(BeNil(), tool.Name)
+	}
+	g.Expect(clusterOnlyNames).To(ConsistOf(ToolListFluxArtifactFiles, ToolReadFluxArtifactFiles, ToolQueryFluxArtifactCSV))
 }
 
 func TestManager_RegisterDiffKubernetesManifestModes(t *testing.T) {

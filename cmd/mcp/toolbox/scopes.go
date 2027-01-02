@@ -64,6 +64,10 @@ var scopesPerTool = map[string]toolScopes{
 		ownScopeDescription: "Allow reading Flux artifact files.",
 		extraScopes:         []string{ScopeReadOnly},
 	},
+	ToolQueryFluxArtifactCSV: {
+		ownScopeDescription: "Allow querying CSV files in Flux artifacts.",
+		extraScopes:         []string{ScopeReadOnly},
+	},
 	ToolSearchFluxDocs: {
 		ownScopeDescription: "Allow searching the Flux documentation.",
 		extraScopes:         []string{ScopeReadOnly},

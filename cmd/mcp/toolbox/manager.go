@@ -239,6 +239,16 @@ func (m *Manager) RegisterTools(server *mcp.Server, inCluster bool) []string {
 			m.HandleReadFluxArtifactFiles,
 		)
 	}
+	if m.shouldRegisterTool(ToolQueryFluxArtifactCSV, inCluster) {
+		addTool(server, &recorder,
+			&mcp.Tool{
+				Name:        ToolQueryFluxArtifactCSV,
+				Description: "Filters, groups, counts and sorts the rows of CSV files in the artifact of a Flux source, or of the source a Kustomization or HelmRelease consumes. Returns the rows as CSV with a header line, with rowsMatched (rows that meet where) and rowsTotal (rows or groups before limit and offset). Output is capped at ~32 KiB per call: a truncated answer reports nextOffset (repeat the call with offset set to it, at the same artifact revision).",
+				InputSchema: queryFluxArtifactCSVSchema(),
+			},
+			m.HandleQueryFluxArtifactCSV,
+		)
+	}
 	if m.shouldRegisterTool(ToolSearchFluxDocs, inCluster) {
 		addTool(server, &recorder,
 			&mcp.Tool{

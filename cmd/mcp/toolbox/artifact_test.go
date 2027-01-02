@@ -43,6 +43,8 @@ type artifactFixture struct {
 	url           string
 	requests      atomic.Int32
 	allowDownload atomic.Bool
+	// review holds the resource of the last access review.
+	review atomic.Pointer[authzv1.ResourceAttributes]
 }
 
 // testArchiveFile is a tar entry of a test archive.
@@ -181,6 +183,7 @@ func newArtifactFixtureHandler(t *testing.T, handler http.HandlerFunc) *artifact
 		WithInterceptorFuncs(interceptor.Funcs{
 			Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 				if ssar, ok := obj.(*authzv1.SelfSubjectAccessReview); ok {
+					f.review.Store(ssar.Spec.ResourceAttributes.DeepCopy())
 					ssar.Status.Allowed = f.allowDownload.Load()
 					return nil
 				}
@@ -221,7 +224,7 @@ func TestArtifactRegistration(t *testing.T) {
 		m := NewManager(nil, time.Second, false, true, false)
 		server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "test"}, nil)
 		names := m.RegisterTools(server, inCluster)
-		for _, tool := range []string{ToolListFluxArtifactFiles, ToolReadFluxArtifactFiles} {
+		for _, tool := range []string{ToolListFluxArtifactFiles, ToolReadFluxArtifactFiles, ToolQueryFluxArtifactCSV} {
 			g.Expect(slices.Contains(names, tool)).To(Equal(inCluster))
 			g.Expect(strings.Contains(m.Instructions(inCluster), tool)).To(Equal(inCluster))
 			g.Expect(CheckScopes(WithScopes(t.Context(), []string{ScopeReadOnly}), tool, true)).To(Succeed())

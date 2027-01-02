@@ -49,6 +49,7 @@ then call `read_flux_doc` with the returned `Path` and heading anchor to read th
   to browse paths and `read_flux_artifact_files` to search with `grep` or read files; pass a Flux source,
   or pass a Kustomization or HelmRelease directly to resolve its source. Artifact files are raw inputs
   before Kustomization builds, patches and substitutions or HelmRelease values and rendering.
+  For CSV files, call `query_flux_artifact_csv` to count, group or rank the rows instead of reading the lines.
 - When listing many resources or when only specific fields are relevant, set the `fields` parameter of the `get_kubernetes_resources` tool to kubectl JSONPath expressions (e.g. `spec.chart.spec.version`, `status.conditions[?(@.type=="Ready")].message`) to reduce the result size. Include `status.events`, `status.inventory` or `metadata.managedFields` in `fields` when needed.
 - When the `apiVersion` of a custom resource is unknown, call `get_kubernetes_api_versions`.
 - When asked to use a specific cluster, call the `get_kubeconfig_contexts` tool to find the cluster context before switching to it with the `set_kubeconfig_context` tool.
