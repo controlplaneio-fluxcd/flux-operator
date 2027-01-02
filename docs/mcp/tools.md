@@ -295,8 +295,8 @@ out past 10000: add conditions to reach the remaining rows.
 
 A call fails when a selected file is empty, binary, a symlink or not valid CSV, when a record
 has more than 100000 cells, or more or fewer than the header, and past 100000 groups, 1000000
-distinct values or 64 MiB of rows kept for `order_by`. `unmatched` reports missing selectors
-as in `read_flux_artifact_files`.
+distinct values or 64 MiB of rows kept for `order_by` without groups. `unmatched` reports
+missing selectors as in `read_flux_artifact_files`.
 
 ### get_kubernetes_logs
 

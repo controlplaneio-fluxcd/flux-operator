@@ -1093,6 +1093,44 @@ func TestQueryArtifactCSVSharedGroupCells(t *testing.T) {
 	}
 }
 
+func TestQueryArtifactCSVGroupsOfManyFiles(t *testing.T) {
+	// Each file has two rows with a value that all the files have, and one row
+	// with a value of its own. The index of a file takes two bytes from 128.
+	const total = 140
+	files := make(map[string]string, total)
+	for i := range total {
+		files[fmt.Sprintf("%03d.csv", i)] = fmt.Sprintf("n\nsame\n%d\nsame\n", i)
+	}
+	f := newCSVFixture(t, files)
+	for name, tc := range map[string]struct {
+		groupBy []string
+		want    [][]string
+	}{
+		"file first": {[]string{"_file", "n"}, [][]string{
+			{"127.csv", "127", "1"}, {"127.csv", "same", "2"},
+			{"128.csv", "128", "1"}, {"128.csv", "same", "2"},
+			{"129.csv", "129", "1"}, {"129.csv", "same", "2"},
+		}},
+		"file last": {[]string{"n", "_file"}, [][]string{
+			{"127", "127.csv", "1"}, {"128", "128.csv", "1"}, {"129", "129.csv", "1"},
+			{"same", "127.csv", "2"}, {"same", "128.csv", "2"}, {"same", "129.csv", "2"},
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := NewWithT(t)
+			input := queryFluxArtifactCSVInput{Paths: []string{"*.csv"}, GroupBy: tc.groupBy}
+			parsed := f.queryRows(t, input)
+			g.Expect(parsed.FilesQueried).To(Equal(total))
+			g.Expect(parsed.RowsTotal).To(Equal(2 * total))
+			// The condition drops rows, not files, so the indexes stay the same.
+			input.Where = []csvCondition{{Column: "_file", Op: "=", Values: []string{"127.csv", "128.csv", "129.csv"}}}
+			parsed = f.queryRows(t, input)
+			g.Expect(parsed.FilesQueried).To(Equal(total))
+			g.Expect(parsed.records).To(Equal(tc.want))
+		})
+	}
+}
+
 func TestQueryArtifactCSVCellsLimit(t *testing.T) {
 	// header returns a header line of n columns.
 	header := func(n int) string {
