@@ -209,8 +209,9 @@ calls belong together only while `source.object`, `artifact.revision` and
 `artifact.digest` are unchanged. A line too long for one response is returned cut.
 
 A search reports `matchLines` for each file and for the whole result, omitted files
-included, counted over the searched range whether or not the text was cut. A truncated
-file also reports `matchLinesReturned`, the matching lines returned in full.
+included, counted over the searched range whether or not the text was cut. A continued
+call counts from its `start_line`, so its `matchLines` is not added to the first. A
+truncated file also reports `matchLinesReturned`, the matching lines returned in full.
 
 Search the `omitted` files by passing their paths. When `omittedTotal` exceeds the paths
 listed, narrow `paths`.
