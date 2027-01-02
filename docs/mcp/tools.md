@@ -185,11 +185,15 @@ Reads or searches files in the same in-cluster, plain-HTTP artifacts.
 Provide `kind`, `namespace` and `name` as above, plus:
 
 - `paths`: file paths or doublestar globs relative to the artifact root, even for a
-  Kustomization. Required unless `grep` is set; at most 100.
-- `start_line`, `end_line`: inclusive, 1-based range for a single literal path without
-  `grep`. An omitted bound defaults to the first or last line.
+  Kustomization. Required unless `grep` is set; at most 100. A path that is the exact
+  name of a file selects that file, even when it has glob characters.
+- `start_line`, `end_line`: inclusive, 1-based range to return, or to search with `grep`.
+  Requires a single file path, not a glob. An omitted bound defaults to the first or
+  last line.
 - `grep`: case-insensitive RE2 expression matched line by line. Without `paths`, searches
   every text file. `context` sets surrounding lines (0–20, default 2).
+- `count`: with `grep`, return the number of matching lines per file instead of the
+  lines. Cannot be combined with `context`; `max_bytes` is ignored.
 - `max_bytes`: content bytes per file (1–32768, default 32768). The response is limited
   to about 32768 bytes of content and file entries; the first file is cut to fit, and the
   files after it that do not fit are left out. `omitted` lists the first 100 files left
@@ -197,8 +201,21 @@ Provide `kind`, `namespace` and `name` as above, plus:
 
 Whole files return `content` with CRLF normalized to LF. Line ranges (`excerpt`) and
 search results (`matches`) prefix each line with its number and `:` or `-` (context),
-then a tab. `--` separates match groups. A truncated file reports `lastLine`; resume a
-whole file or a range with `start_line: lastLine + 1`, or narrow a search with `paths`. Binary files and symlinks return metadata only.
+then a tab. `--` separates match groups. Binary files and symlinks return metadata only.
+
+A truncated file reports `lastLine`, and `nextStartLine` when more is left: repeat the
+call on that path alone with `start_line: nextStartLine`, also for a search. Continued
+calls belong together only while `source.object`, `artifact.revision` and
+`artifact.digest` are unchanged. A line too long for one response is returned cut.
+
+A search reports `matchLines` for each file and for the whole result, omitted files
+included, counted over the searched range whether or not the text was cut. A continued
+call counts from its `start_line`, so its `matchLines` is not added to the first. A
+truncated file also reports `matchLinesReturned`, the matching lines returned in full.
+
+Search the `omitted` files by passing their paths. When `omittedTotal` exceeds the paths
+listed, narrow `paths`.
+
 `unmatched` reports missing selectors, with suggested paths for the first five.
 
 ### get_kubernetes_logs

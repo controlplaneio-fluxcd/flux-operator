@@ -234,7 +234,7 @@ func (m *Manager) RegisterTools(server *mcp.Server, inCluster bool) []string {
 		addTool(server, &recorder,
 			&mcp.Tool{
 				Name:        ToolReadFluxArtifactFiles,
-				Description: "Reads or searches files in the artifact of a Flux source, or of the source a Kustomization or HelmRelease consumes. Whole files return content; start_line/end_line returns excerpt and grep returns matches with synthetic line-number prefixes (<line>: or <line>- and a tab, with -- between grep groups) that are not part of the file. Output is capped at ~32 KiB per call: a truncated file reports lastLine (resume non-grep reads with start_line: lastLine + 1, or narrow grep with paths), and files that do not fit are listed in omitted.",
+				Description: "Reads or searches files in the artifact of a Flux source, or of the source a Kustomization or HelmRelease consumes. Whole files return content; start_line/end_line returns excerpt and grep returns matches with synthetic line-number prefixes (<line>: or <line>- and a tab, with -- between grep groups) that are not part of the file. Output is capped at ~32 KiB per call: a truncated file with more left reports nextStartLine (repeat the call on that path alone with start_line set to it, at the same artifact revision), and files that do not fit are listed in omitted.",
 			},
 			m.HandleReadFluxArtifactFiles,
 		)
