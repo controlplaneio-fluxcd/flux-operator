@@ -38,10 +38,11 @@ type readFluxArtifactFilesInput struct {
 	Name      string   `json:"name"                 jsonschema:"Name of the resource."`
 	Namespace string   `json:"namespace"            jsonschema:"Namespace of the resource."`
 	Paths     []string `json:"paths,omitempty"      jsonschema:"File paths or doublestar globs relative to the artifact root (even for a Kustomization), up to 100. Required unless grep is set; omit with grep to search all text files."`
-	StartLine *float64 `json:"start_line,omitempty" jsonschema:"1-based first line to return (default 1). Requires a single literal path in paths and no grep."`
-	EndLine   *float64 `json:"end_line,omitempty"   jsonschema:"1-based last line to return, inclusive (defaults to end of file). Same restrictions as start_line."`
+	StartLine *float64 `json:"start_line,omitempty" jsonschema:"1-based first line to return or search (default 1). Requires a single literal path in paths."`
+	EndLine   *float64 `json:"end_line,omitempty"   jsonschema:"1-based last line to return or search, inclusive (defaults to end of file). Same restriction as start_line."`
 	Grep      string   `json:"grep,omitempty"       jsonschema:"Case-insensitive RE2 expression matched line by line; returns matching lines with context instead of whole files."`
 	Context   *float64 `json:"context,omitempty"    jsonschema:"Context lines before and after each grep match (0-20). Defaults to 2. Requires grep."`
+	Count     bool     `json:"count,omitempty"      jsonschema:"Return the number of matching lines per file instead of the lines. Requires grep; not with context."`
 	MaxBytes  *float64 `json:"max_bytes,omitempty"  jsonschema:"Max bytes of content per file (1-32768). Defaults to 32768."`
 }
 
@@ -52,8 +53,31 @@ const artifactContentLimit = 32768
 // artifactLineIndent is the indentation of a content line in the rendered YAML.
 const artifactLineIndent = 6
 
-// artifactFileOverhead approximates the rendered metadata of a file entry.
+// artifactFileOverhead approximates the rendered metadata of a file entry,
+// including the match count of a search entry.
 const artifactFileOverhead = 96
+
+// artifactNextStartLineOverhead is the rendered size of the nextStartLine of a
+// cut file, which artifactFileOverhead leaves out, with the most digits that a
+// line number of an artifact can have.
+const artifactNextStartLineOverhead = len("    nextStartLine: 100000000\n")
+
+// artifactMatchLinesReturnedOverhead is the rendered size of the matchLinesReturned
+// of a cut search entry, sized as artifactNextStartLineOverhead.
+const artifactMatchLinesReturnedOverhead = len("    matchLinesReturned: 100000000\n")
+
+// artifactCountOverhead approximates the rendered metadata of a file entry
+// that has a count of matching lines and no text.
+const artifactCountOverhead = 80
+
+// artifactScanLines is the number of lines scanned between two checks of the call's context.
+const artifactScanLines = 4096
+
+// globChars are the characters that make a path a glob.
+const globChars = "*?[{"
+
+// errArtifactRange rejects a line range over anything but a single file.
+var errArtifactRange = errors.New("start_line and end_line need a single file path, not a glob: to continue a cut search, set paths to the path of the cut file")
 
 // artifactOmittedLimit bounds the paths listed in omitted; omittedTotal counts the rest.
 const artifactOmittedLimit = 100
@@ -65,10 +89,12 @@ const artifactPathsLimit = 100
 const artifactSuggestedPaths = 5
 
 // artifactReadResult describes the selected files and the limits applied.
+// MatchLines sums the matching lines of every file, the omitted ones included.
 type artifactReadResult struct {
 	k8s.ArtifactContext `yaml:",inline"`
 	FilesSearched       *int               `yaml:"filesSearched,omitempty"`
 	FilesMatched        *int               `yaml:"filesMatched,omitempty"`
+	MatchLines          *int               `yaml:"matchLines,omitempty"`
 	Truncated           bool               `yaml:"truncated,omitempty"`
 	Omitted             []string           `yaml:"omitted,omitempty"`
 	OmittedTotal        int                `yaml:"omittedTotal,omitempty"`
@@ -83,19 +109,38 @@ type unmatchedPath struct {
 }
 
 // artifactReadFile reports either file metadata or one form of text content.
+// MatchLines counts the matching lines in the searched lines, and
+// MatchLinesReturned the ones that a truncated search returns whole.
+// NextStartLine is set on a truncated file with more left to return.
 type artifactReadFile struct {
-	Path      string     `yaml:"path"`
-	Size      int64      `yaml:"size"`
-	Binary    bool       `yaml:"binary,omitempty"`
-	Symlink   bool       `yaml:"symlink,omitempty"`
-	Lines     *int       `yaml:"lines,omitempty"`
-	StartLine int        `yaml:"startLine,omitempty"`
-	EndLine   int        `yaml:"endLine,omitempty"`
-	Truncated bool       `yaml:"truncated,omitempty"`
-	LastLine  int        `yaml:"lastLine,omitempty"`
-	Content   *blockText `yaml:"content,omitempty"`
-	Excerpt   *blockText `yaml:"excerpt,omitempty"`
-	Matches   *blockText `yaml:"matches,omitempty"`
+	Path               string     `yaml:"path"`
+	Size               int64      `yaml:"size"`
+	Binary             bool       `yaml:"binary,omitempty"`
+	Symlink            bool       `yaml:"symlink,omitempty"`
+	Lines              *int       `yaml:"lines,omitempty"`
+	StartLine          int        `yaml:"startLine,omitempty"`
+	EndLine            int        `yaml:"endLine,omitempty"`
+	MatchLines         int        `yaml:"matchLines,omitempty"`
+	MatchLinesReturned *int       `yaml:"matchLinesReturned,omitempty"`
+	Truncated          bool       `yaml:"truncated,omitempty"`
+	LastLine           int        `yaml:"lastLine,omitempty"`
+	NextStartLine      int        `yaml:"nextStartLine,omitempty"`
+	Content            *blockText `yaml:"content,omitempty"`
+	Excerpt            *blockText `yaml:"excerpt,omitempty"`
+	Matches            *blockText `yaml:"matches,omitempty"`
+}
+
+// cutOverhead approximates the rendered size of the fields that only a cut file has
+// and that artifactFileOverhead leaves out.
+func (f *artifactReadFile) cutOverhead() int {
+	extra := 0
+	if f.NextStartLine > 0 {
+		extra += artifactNextStartLineOverhead
+	}
+	if f.MatchLinesReturned != nil {
+		extra += artifactMatchLinesReturnedOverhead
+	}
+	return extra
 }
 
 // blockText holds file text that renderArtifactRead writes as a literal block scalar.
@@ -198,17 +243,25 @@ type artifactReadOptions struct {
 	patterns                      []string
 	grep                          *regexp.Regexp
 	context, start, end, maxBytes int
-	ranged                        bool
+	ranged, count                 bool
 }
 
 // options normalizes the path patterns and validates selectors, line ranges and byte limits.
+// A path can be the exact name of a file whatever its characters, so selectFiles
+// validates the patterns once the files are known.
 func (input readFluxArtifactFilesInput) options() (artifactReadOptions, error) {
-	o := artifactReadOptions{ranged: input.StartLine != nil || input.EndLine != nil}
-	if o.ranged && (len(input.Paths) != 1 || strings.ContainsAny(input.Paths[0], "*?[{") || input.Grep != "") {
-		return o, errors.New("start_line and end_line need a single file path, not a glob, and no grep")
+	o := artifactReadOptions{ranged: input.StartLine != nil || input.EndLine != nil, count: input.Count}
+	if o.ranged && len(input.Paths) != 1 {
+		return o, errArtifactRange
 	}
 	if input.Context != nil && input.Grep == "" {
 		return o, errors.New("context needs grep")
+	}
+	if o.count && input.Grep == "" {
+		return o, errors.New("count needs grep")
+	}
+	if o.count && input.Context != nil {
+		return o, errors.New("context is not allowed with count")
 	}
 	if len(input.Paths) == 0 && input.Grep == "" {
 		return o, errors.New("paths are required unless grep is set")
@@ -217,11 +270,7 @@ func (input readFluxArtifactFilesInput) options() (artifactReadOptions, error) {
 		return o, fmt.Errorf("at most %d paths are allowed", artifactPathsLimit)
 	}
 	for _, p := range input.Paths {
-		pattern := artifactPath(p)
-		if !doublestar.ValidatePattern(pattern) {
-			return o, fmt.Errorf("invalid pattern %s", p)
-		}
-		o.patterns = append(o.patterns, pattern)
+		o.patterns = append(o.patterns, artifactPath(p))
 	}
 	var err error
 	if input.Grep != "" {
@@ -242,15 +291,19 @@ func (input readFluxArtifactFilesInput) options() (artifactReadOptions, error) {
 	if o.start > o.end {
 		return o, errors.New("start_line is after end_line")
 	}
+	if o.count {
+		return o, nil
+	}
 	o.maxBytes, err = artifactInteger("max_bytes", input.MaxBytes, artifactContentLimit, 1, artifactContentLimit)
 	return o, err
 }
 
 // keepText reports whether selectFiles can select the file, so that a read
-// retains only that text. A grep without paths selects every file.
+// retains only that text: the file has the exact name of a path or matches it as
+// a glob. A grep without paths selects every file.
 func (o artifactReadOptions) keepText(name string) bool {
 	for _, p := range o.patterns {
-		if doublestar.MatchUnvalidated(p, name) {
+		if p == name || doublestar.MatchUnvalidated(p, name) {
 			return true
 		}
 	}
@@ -281,12 +334,16 @@ func (m *Manager) HandleReadFluxArtifactFiles(ctx context.Context, _ *mcp.CallTo
 	if err != nil {
 		return NewToolResultError(err.Error())
 	}
-	names, unmatched, err := a.selectFiles(input.Paths)
+	names, unmatched, err := a.selectFiles(input.Paths, opts.ranged)
 	if err != nil {
 		return NewToolResultError(err.Error())
 	}
 	result := artifactReadResult{ArtifactContext: a.ArtifactContext, Unmatched: unmatched}
-	searched, matched, remaining := 0, 0, artifactContentLimit
+	searched, matched, matchLines, remaining := 0, 0, 0, artifactContentLimit
+	overhead := artifactFileOverhead
+	if opts.count {
+		overhead = artifactCountOverhead
+	}
 	omit := func(name string) {
 		result.Truncated = true
 		result.OmittedTotal++
@@ -297,7 +354,7 @@ func (m *Manager) HandleReadFluxArtifactFiles(ctx context.Context, _ *mcp.CallTo
 	for _, name := range names {
 		f := a.files[name]
 		file := artifactReadFile{Path: name, Size: f.size, Binary: f.binary, Symlink: f.symlink}
-		cost := len(name) + artifactFileOverhead
+		cost := len(name) + overhead
 		if f.binary || f.symlink {
 			if opts.grep != nil {
 				continue
@@ -314,15 +371,17 @@ func (m *Manager) HandleReadFluxArtifactFiles(ctx context.Context, _ *mcp.CallTo
 		// The first file is cut to fit the response; the files after it are
 		// left out whole when they do not fit.
 		budget := max(remaining-cost, 0)
-		n, cut, err := file.readText(f.text, opts, budget)
+		n, cut, err := file.readText(ctx, f.text, opts, budget)
 		if err != nil {
 			return NewToolResultError(fmt.Sprintf("%s: %s: %v", a.Source.Object, name, err))
 		}
-		if opts.grep != nil && file.Matches == nil {
+		if opts.grep != nil && file.MatchLines == 0 {
 			continue
 		}
 		matched++
-		if (cut || cost > remaining) && len(result.Files) > 0 {
+		matchLines += file.MatchLines
+		cost += file.cutOverhead()
+		if (cut || cost+n > remaining) && len(result.Files) > 0 {
 			omit(name)
 			continue
 		}
@@ -330,7 +389,7 @@ func (m *Manager) HandleReadFluxArtifactFiles(ctx context.Context, _ *mcp.CallTo
 		result.Files = append(result.Files, file)
 	}
 	if opts.grep != nil {
-		result.FilesSearched, result.FilesMatched = &searched, &matched
+		result.FilesSearched, result.FilesMatched, result.MatchLines = &searched, &matched, &matchLines
 	}
 	if result.OmittedTotal <= len(result.Omitted) {
 		result.OmittedTotal = 0
@@ -343,8 +402,10 @@ func (m *Manager) HandleReadFluxArtifactFiles(ctx context.Context, _ *mcp.CallTo
 }
 
 // selectFiles expands globs relative to the archive root and de-duplicates overlapping selections.
-// It matches paths the same way as keepText, which decides the text retained during unpacking.
-func (a *artifactArchive) selectFiles(paths []string) ([]string, []unmatchedPath, error) {
+// A path that is the exact name of a file selects that file only. Any other path is a
+// pattern, which is rejected when it is invalid, or a glob in a ranged read.
+// The files selected are among the ones that keepText retains during unpacking.
+func (a *artifactArchive) selectFiles(paths []string, ranged bool) ([]string, []unmatchedPath, error) {
 	names := slices.Sorted(maps.Keys(a.files))
 	if len(paths) == 0 {
 		return names, nil, nil
@@ -354,6 +415,16 @@ func (a *artifactArchive) selectFiles(paths []string) ([]string, []unmatchedPath
 	var dirs []string
 	for _, raw := range paths {
 		p := artifactPath(raw)
+		if _, ok := a.files[p]; ok {
+			selected[p] = true
+			continue
+		}
+		if ranged && strings.ContainsAny(p, globChars) {
+			return nil, nil, errArtifactRange
+		}
+		if !doublestar.ValidatePattern(p) {
+			return nil, nil, fmt.Errorf("invalid pattern %s", raw)
+		}
 		if _, ok := a.dirs[p]; ok {
 			return nil, nil, fmt.Errorf("%s: %s is a directory; list it with list_flux_artifact_files", a.Source.Object, p)
 		}
@@ -369,7 +440,7 @@ func (a *artifactArchive) selectFiles(paths []string) ([]string, []unmatchedPath
 			// A glob with a missing directory prefix can keep its original filename pattern.
 			var suggestions []string
 			dir := path.Dir(p)
-			if strings.ContainsAny(path.Base(p), "*?[{") && dir != "." {
+			if strings.ContainsAny(path.Base(p), globChars) && dir != "." {
 				if dirs == nil {
 					dirs = slices.Sorted(maps.Keys(a.dirs))
 				}
@@ -401,54 +472,145 @@ func (o artifactReadOptions) budgetCut(length, written, budget int, first bool) 
 	return first && budget-artifactLineIndent < o.maxBytes
 }
 
-// readText formats the requested lines within max_bytes of content and within
-// budget bytes of rendered YAML, retaining whole lines when possible. It returns
-// the rendered size and whether the budget, not max_bytes, cut the text.
-func (f *artifactReadFile) readText(text string, o artifactReadOptions, budget int) (int, bool, error) {
+// matchScanner finds the lines that match an expression, from the line after
+// line up to end, without buffering them. It counts the matches, and keeps the
+// upcoming and the previous one for the line that the reader is at.
+type matchScanner struct {
+	grep               *regexp.Regexp
+	text               string
+	line, end          int
+	count              int
+	upcoming, previous int
+}
+
+// next returns the number of the following matching line, or 0 when none is left.
+func (s *matchScanner) next(ctx context.Context) (int, error) {
+	for s.line < s.end {
+		var candidate string
+		candidate, s.text, _ = strings.Cut(s.text, "\n")
+		s.line++
+		if s.line%artifactScanLines == 0 && ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		if s.grep.MatchString(candidate) {
+			s.count++
+			return s.line, nil
+		}
+	}
+	return 0, nil
+}
+
+// advance moves the reader to a line, and reports whether the line is a match
+// or within around lines of one.
+func (s *matchScanner) advance(ctx context.Context, num, around int) (bool, error) {
+	if s.upcoming < num {
+		match, err := s.next(ctx)
+		if err != nil {
+			return false, err
+		}
+		s.upcoming = match
+	}
+	if s.upcoming == num {
+		s.previous = num
+	}
+	before := s.upcoming >= num && s.upcoming-num <= around
+	after := s.previous > 0 && num-s.previous <= around
+	return before || after, nil
+}
+
+// drain scans the remaining lines, adding their matches to the count.
+func (s *matchScanner) drain(ctx context.Context) error {
+	for {
+		if match, err := s.next(ctx); match == 0 || err != nil {
+			return err
+		}
+	}
+}
+
+// countLines returns the number of lines, with or without a line feed at the end of the text.
+func countLines(text string) int {
 	lines := strings.Count(text, "\n")
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		lines++
 	}
-	f.Lines = &lines
-	if o.ranged {
-		if o.start > lines {
-			return 0, false, errors.New("start_line is past the end of the file")
+	return lines
+}
+
+// skipLines returns the text from the given 1-based line on.
+func skipLines(ctx context.Context, text string, start int) (string, error) {
+	for num := 1; num < start; num++ {
+		if num%artifactScanLines == 0 && ctx.Err() != nil {
+			return "", ctx.Err()
 		}
-		f.StartLine, f.EndLine = o.start, min(o.end, lines)
+		_, text, _ = strings.Cut(text, "\n")
+	}
+	return text, nil
+}
+
+// linePrefix returns the synthetic prefix of a line, or of a line around a match.
+func linePrefix(num int, around bool) string {
+	if around {
+		return strconv.Itoa(num) + "-\t"
+	}
+	return strconv.Itoa(num) + ":\t"
+}
+
+// cutLine returns the head of a prefixed line within limit bytes, without splitting a character.
+func cutLine(prefix, line string, limit int) string {
+	head := prefix + line[:min(len(line), limit)]
+	head = head[:min(len(head), limit)]
+	for !utf8.ValidString(head) {
+		head = head[:len(head)-1]
+	}
+	return head
+}
+
+// readText formats the requested lines within max_bytes of content and within
+// budget bytes of rendered YAML, retaining whole lines when possible. A search
+// counts the matching lines up to the end of the range, also after the text is
+// cut, and returns no text when only the count is requested. It returns the
+// rendered size and whether the budget, not max_bytes, cut the text.
+func (f *artifactReadFile) readText(ctx context.Context, text string, o artifactReadOptions, budget int) (int, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, false, err
+	}
+	lines := countLines(text)
+	f.Lines = &lines
+	if o.ranged && o.start > lines {
+		return 0, false, errors.New("start_line is past the end of the file")
+	}
+	end := min(o.end, lines)
+	text, err := skipLines(ctx, text, o.start)
+	if err != nil {
+		return 0, false, err
+	}
+	// A second cursor locates upcoming matches without buffering an entire file's lines.
+	search := matchScanner{grep: o.grep, text: text, line: o.start - 1, end: end}
+	if o.count {
+		if err := search.drain(ctx); err != nil {
+			return 0, false, err
+		}
+		f.MatchLines = search.count
+		return 0, false, nil
 	}
 	var buf strings.Builder
-	last, rendered, cut := 0, 0, false
-	// A second cursor locates upcoming matches without buffering an entire file's lines.
-	search := text
-	searchLine, nextMatch, previousMatch := 0, 0, 0
-	for num := 1; text != "" && num <= o.end; num++ {
+	last, rendered, returned, cut := 0, 0, 0, false
+	for num := o.start; num <= end; num++ {
+		if num%artifactScanLines == 0 && ctx.Err() != nil {
+			return 0, false, ctx.Err()
+		}
 		line, tail, newline := strings.Cut(text, "\n")
 		text = tail
-		if num < o.start {
-			continue
-		}
 		prefix := ""
 		if o.grep != nil {
-			if nextMatch < num {
-				for search != "" {
-					var candidate string
-					candidate, search, _ = strings.Cut(search, "\n")
-					searchLine++
-					if o.grep.MatchString(candidate) {
-						nextMatch = searchLine
-						break
-					}
-				}
+			show, err := search.advance(ctx, num, o.context)
+			if err != nil {
+				return 0, false, err
 			}
-			if nextMatch == num {
-				previousMatch = num
+			if !show && search.upcoming < num {
+				break
 			}
-			before := nextMatch >= num && nextMatch-num <= o.context
-			after := previousMatch > 0 && num-previousMatch <= o.context
-			if !before && !after {
-				if search == "" && nextMatch < num {
-					break
-				}
+			if !show {
 				continue
 			}
 			if last > 0 && last+1 != num {
@@ -456,11 +618,7 @@ func (f *artifactReadFile) readText(text string, o artifactReadOptions, budget i
 			}
 		}
 		if o.ranged || o.grep != nil {
-			sep := ":\t"
-			if o.grep != nil && num != nextMatch {
-				sep = "-\t"
-			}
-			prefix += strconv.Itoa(num) + sep
+			prefix += linePrefix(num, o.grep != nil && num != search.upcoming)
 			newline = true
 		}
 		length := len(prefix) + len(line)
@@ -474,10 +632,10 @@ func (f *artifactReadFile) readText(text string, o artifactReadOptions, budget i
 			f.Truncated = true
 			if last == 0 {
 				limit := min(o.maxBytes, max(budget-artifactLineIndent, 1))
-				head := prefix + line[:min(len(line), limit)]
-				head = head[:min(len(head), limit)]
-				for !utf8.ValidString(head) {
-					head = head[:len(head)-1]
+				head := cutLine(prefix, line, limit)
+				// Only the line feed may have been left out.
+				if num == search.upcoming && len(head) == len(prefix)+len(line) {
+					returned++
 				}
 				buf.WriteString(head)
 				last = num
@@ -490,18 +648,48 @@ func (f *artifactReadFile) readText(text string, o artifactReadOptions, budget i
 		if newline {
 			buf.WriteByte('\n')
 		}
+		if num == search.upcoming {
+			returned++
+		}
 		rendered += cost
 		last = num
 	}
-	value := blockText(buf.String())
+	more := last < end
+	if o.grep != nil {
+		// The matches after the text stopped fitting are counted too.
+		located := search.count
+		if err := search.drain(ctx); err != nil {
+			return 0, false, err
+		}
+		more = search.upcoming > last || search.count > located
+		f.MatchLines = search.count
+		if f.Truncated {
+			f.MatchLinesReturned = &returned
+		}
+	}
+	if f.Truncated && more {
+		f.NextStartLine = last + 1
+	}
+	f.setText(buf.String(), o, last, end)
+	return max(rendered, buf.Len()), cut, nil
+}
+
+// setText reports the text under the key of its form, with the range it covers:
+// up to the last line returned for a read, and up to the last line searched for a search.
+func (f *artifactReadFile) setText(text string, o artifactReadOptions, last, end int) {
+	value := blockText(text)
+	if o.ranged {
+		f.StartLine, f.EndLine = o.start, end
+	}
 	switch {
+	case o.grep != nil:
+		if last > 0 {
+			f.Matches = &value
+		}
 	case o.ranged:
 		f.Excerpt = &value
 		f.EndLine = last
-	case o.grep == nil:
+	default:
 		f.Content = &value
-	case last > 0:
-		f.Matches = &value
 	}
-	return max(rendered, buf.Len()), cut, nil
 }
