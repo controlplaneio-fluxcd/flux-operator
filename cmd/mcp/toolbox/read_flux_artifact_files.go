@@ -79,6 +79,9 @@ const globChars = "*?[{"
 // errArtifactRange rejects a line range over anything but a single file.
 var errArtifactRange = errors.New("start_line and end_line need a single file path, not a glob: to continue a cut search, set paths to the path of the cut file")
 
+// errArtifactPattern rejects a path that is neither the name of a file nor a valid glob.
+var errArtifactPattern = errors.New("invalid pattern")
+
 // artifactOmittedLimit bounds the paths listed in omitted; omittedTotal counts the rest.
 const artifactOmittedLimit = 100
 
@@ -143,39 +146,44 @@ func (f *artifactReadFile) cutOverhead() int {
 	return extra
 }
 
-// blockText holds file text that renderArtifactRead writes as a literal block scalar.
+// blockText holds text that artifactBlocks writes as a literal block scalar.
 type blockText string
 
-// artifactBlockKey matches the placeholder lines that renderArtifactRead
+// artifactBlockKey matches the placeholder lines that artifactBlocks
 // replaces with literal block scalars.
-var artifactBlockKey = regexp.MustCompile(`^( *)(content|excerpt|matches): artifact-block-([0-9a-f]+)-(\d+)$`)
+var artifactBlockKey = regexp.MustCompile(`^( *)(content|excerpt|matches|rows): artifact-block-([0-9a-f]+)-(\d+)$`)
 
-// renderArtifactRead renders the result as YAML with every file payload in a
-// literal block scalar. The YAML encoder falls back to a quoted string for text
-// with trailing spaces, so the payloads are swapped for placeholders before
-// encoding and written as blocks after it.
-func renderArtifactRead(result artifactReadResult) (string, error) {
-	// The token keeps metadata values from matching a placeholder.
+// artifactBlocks renders a result as YAML with its text payloads in literal block
+// scalars. The YAML encoder falls back to a quoted string for text with trailing
+// spaces, so the payloads are swapped for placeholders before encoding and
+// written as blocks after it.
+type artifactBlocks struct {
+	nonce string
+	texts []string
+}
+
+// newArtifactBlocks returns the blocks of one result. The random token keeps
+// metadata values from matching a placeholder.
+func newArtifactBlocks() (*artifactBlocks, error) {
 	token := make([]byte, 8)
 	if _, err := rand.Read(token); err != nil {
-		return "", err
+		return nil, err
 	}
-	nonce := hex.EncodeToString(token)
-	var blocks []string
-	placeholder := func(text *blockText) *blockText {
-		if text == nil {
-			return nil
-		}
-		value := blockText(fmt.Sprintf("artifact-block-%s-%d", nonce, len(blocks)))
-		blocks = append(blocks, string(*text))
-		return &value
+	return &artifactBlocks{nonce: hex.EncodeToString(token)}, nil
+}
+
+// placeholder keeps the text for render and returns the value that stands for it.
+func (b *artifactBlocks) placeholder(text *blockText) *blockText {
+	if text == nil {
+		return nil
 	}
-	files := make([]artifactReadFile, len(result.Files))
-	for i, file := range result.Files {
-		file.Content, file.Excerpt, file.Matches = placeholder(file.Content), placeholder(file.Excerpt), placeholder(file.Matches)
-		files[i] = file
-	}
-	result.Files = files
+	value := blockText(fmt.Sprintf("artifact-block-%s-%d", b.nonce, len(b.texts)))
+	b.texts = append(b.texts, string(*text))
+	return &value
+}
+
+// render encodes the result and replaces its placeholders with the texts they stand for.
+func (b *artifactBlocks) render(result any) (string, error) {
 	data, err := marshalOrderedYAML(result)
 	if err != nil {
 		return "", err
@@ -184,16 +192,32 @@ func renderArtifactRead(result artifactReadResult) (string, error) {
 	for line := range strings.Lines(data) {
 		m := artifactBlockKey.FindStringSubmatch(strings.TrimSuffix(line, "\n"))
 		index := -1
-		if m != nil && m[3] == nonce {
+		if m != nil && m[3] == b.nonce {
 			index, _ = strconv.Atoi(m[4])
 		}
-		if index < 0 || index >= len(blocks) {
+		if index < 0 || index >= len(b.texts) {
 			out.WriteString(line)
 			continue
 		}
-		writeLiteralBlock(&out, m[1], m[2], blocks[index])
+		writeLiteralBlock(&out, m[1], m[2], b.texts[index])
 	}
 	return out.String(), nil
+}
+
+// renderArtifactRead renders the result as YAML with every file payload in a
+// literal block scalar.
+func renderArtifactRead(result artifactReadResult) (string, error) {
+	blocks, err := newArtifactBlocks()
+	if err != nil {
+		return "", err
+	}
+	files := make([]artifactReadFile, len(result.Files))
+	for i, file := range result.Files {
+		file.Content, file.Excerpt, file.Matches = blocks.placeholder(file.Content), blocks.placeholder(file.Excerpt), blocks.placeholder(file.Matches)
+		files[i] = file
+	}
+	result.Files = files
+	return blocks.render(result)
 }
 
 // writeLiteralBlock writes key: text as a literal block scalar indented two
@@ -228,13 +252,19 @@ func writeLiteralBlock(out *strings.Builder, indent, key, text string) {
 		}
 	}
 	fmt.Fprintf(out, "%s%s: |%s%s\n", indent, key, indicator, chomp)
+	writeBlockLines(out, indent+"  ", text)
+}
+
+// writeBlockLines writes the lines of a literal block scalar with their
+// indentation, which blank lines do not have.
+func writeBlockLines(out *strings.Builder, indent, text string) {
 	for line := range strings.Lines(text) {
 		line = strings.TrimSuffix(line, "\n")
 		if line == "" {
 			out.WriteString("\n")
 			continue
 		}
-		out.WriteString(indent + "  " + line + "\n")
+		out.WriteString(indent + line + "\n")
 	}
 }
 
@@ -423,7 +453,7 @@ func (a *artifactArchive) selectFiles(paths []string, ranged bool) ([]string, []
 			return nil, nil, errArtifactRange
 		}
 		if !doublestar.ValidatePattern(p) {
-			return nil, nil, fmt.Errorf("invalid pattern %s", raw)
+			return nil, nil, fmt.Errorf("%w %s", errArtifactPattern, raw)
 		}
 		if _, ok := a.dirs[p]; ok {
 			return nil, nil, fmt.Errorf("%s: %s is a directory; list it with list_flux_artifact_files", a.Source.Object, p)

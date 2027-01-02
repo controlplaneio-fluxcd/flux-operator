@@ -53,7 +53,12 @@ func (m *Manager) Instructions(inCluster bool) string {
 		b.WriteString("- To inspect the files in a Flux artifact, call " + ToolListFluxArtifactFiles +
 			" to browse paths and " + ToolReadFluxArtifactFiles + " to search with grep or read files; pass a Flux" +
 			" source, or pass a Kustomization or HelmRelease directly to resolve its source. Artifact files are raw" +
-			" inputs before Kustomization builds, patches and substitutions or HelmRelease values and rendering.\n")
+			" inputs before Kustomization builds, patches and substitutions or HelmRelease values and rendering.")
+		if has(ToolQueryFluxArtifactCSV) {
+			b.WriteString(" For CSV files, call " + ToolQueryFluxArtifactCSV +
+				" to count, group or rank the rows instead of reading the lines.")
+		}
+		b.WriteString("\n")
 	}
 	if has(ToolGetKubernetesEvents) {
 		b.WriteString("- When troubleshooting workloads, call " + ToolGetKubernetesEvents +

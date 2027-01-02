@@ -148,14 +148,14 @@ When no Flux ownership labels are found, the result reports `unmanaged: true`.
 ### list_flux_artifact_files
 
 Lists the files and directories in the artifact of a Flux source, or of the source a
-Kustomization or HelmRelease consumes. Both artifact tools are available **only when
+Kustomization or HelmRelease consumes. The three artifact tools are available **only when
 the MCP server runs in-cluster**. Each call reads the source with the MCP Kubernetes
 identity and downloads its current `status.artifact.url` over plain HTTP. HTTPS and
 mTLS-only artifact servers are not supported. The archive is unpacked in memory;
 downloads are limited to 50 MiB and uncompressed archives to 100 MiB. At most two
 artifact tool calls run at once; others wait for a free slot within the server timeout.
 
-- `kind`, `namespace`, `name` (required for both tools): identify a GitRepository,
+- `kind`, `namespace`, `name` (required for the three tools): identify a GitRepository,
   OCIRepository, Bucket, HelmChart, ExternalArtifact, Kustomization or HelmRelease.
   Kinds are case-insensitive. For a HelmRepository, request the HelmChart or HelmRelease.
 - `path`: directory relative to the archive root. Defaults to the Kustomization's
@@ -172,7 +172,7 @@ HelmReleases resolve through `spec.chartRef` or their generated chart in `status
 OCI sources report their origin metadata. HelmChart and ExternalArtifact sources report
 their upstreams when available.
 
-Both tools require the MCP Kubernetes identity to hold the `download` custom verb on the
+The three tools require the MCP Kubernetes identity to hold the `download` custom verb on the
 resolved source object, in addition to `get`. The check is a `SelfSubjectAccessReview`,
 the same action verb used by the Web UI artifact download. The `flux-operator-mcp` Helm
 chart deploys a dedicated service account and binds it to `cluster-admin` by default
@@ -217,6 +217,86 @@ Search the `omitted` files by passing their paths. When `omittedTotal` exceeds t
 listed, narrow `paths`.
 
 `unmatched` reports missing selectors, with suggested paths for the first five.
+
+### query_flux_artifact_csv
+
+Filters, groups, counts and sorts the rows of CSV files in the same in-cluster, plain-HTTP
+artifacts. Provide `kind`, `namespace` and `name` as above, plus:
+
+- `paths` (required): CSV file paths or doublestar globs relative to the artifact root, at
+  most 100. All selected files must have the same header line: the same names in the same order.
+- `where`: up to 20 conditions that a row must all meet. Each has a `column`, an `op` and a
+  `value`, or `values` (at most 1000) for any of them with `=` and none of them with `!=`.
+- `columns`: columns to return, in this order. Defaults to all the columns of the header.
+  Cannot be combined with `group_by` or `aggregates`.
+- `group_by`: up to 10 columns that define a group. Returns one row per group, with a `count` column.
+- `aggregates`: up to 10 more columns per group, each with an `op` (`count_distinct`, `sum`,
+  `min` or `max`) and a `column`, named `<op>_<column>`. Without `group_by`, all the rows
+  that meet `where` are one group.
+- `order_by`: up to 5 columns of the answer, each with a `column` and an optional `desc`.
+  Defaults to file and line order, or to the `group_by` values compared as text.
+- `limit`: 1–500 rows, default 50.
+- `offset`: rows to skip, 0–10000, default 0.
+
+Every row has an extra column `_file`, the path of its file. It can be used in `where` and
+`aggregates`, and is returned only when `columns` or `group_by` name it.
+
+The operators of `where`:
+
+- `=`, `!=`: compare as text. The `value` can be empty.
+- `<`, `<=`, `>`, `>=`: compare as numbers when `value` is a number, and then match only
+  numeric cells; otherwise as text. They never match an empty cell.
+- `matches`, `not matches`: case-insensitive RE2 expression, matched anywhere in the cell.
+
+A number is an optional `-`, digits, and an optional `.` followed by digits. `order_by`, `min`
+and `max` compare a column as numbers when all its cells that are not empty are numbers, and
+as text otherwise; only the rows that meet `where` count. Empty cells sort last in both
+directions. `sum` adds the cells that are numbers, with the decimals of the most precise one,
+`min` and `max` skip empty cells, and `count_distinct` counts empty as a value.
+
+For example, the packages with the most critical and high findings that have a fix:
+
+```yaml
+kind: ExternalArtifact
+name: scan-report
+namespace: apps
+paths: ["images/**/*.csv"]
+where:
+  - {column: severity, op: "=", values: [critical, high]}
+  - {column: state, op: "=", value: fixed}
+group_by: [package, fix]
+aggregates:
+  - {op: count_distinct, column: id}
+order_by:
+  - {column: count, desc: true}
+limit: 2
+```
+
+The answer, after the `source` and `artifact` metadata:
+
+```yaml
+filesQueried: 12
+rowsScanned: 4210
+rowsMatched: 936
+rowsTotal: 318
+truncated: true
+nextOffset: 2
+rows: |
+  package,fix,count,count_distinct_id
+  libexample,2.4.1,72,36
+  example-tls,3.0.9,45,15
+```
+
+`rowsMatched` counts the rows that meet `where`, and `rowsTotal` the rows or groups before
+`limit` and `offset`. The `rows` block is limited to 32768 bytes and ends at a whole row.
+When `truncated`, repeat the call with `offset: nextOffset`. Pages belong together only while
+`source.object`, `artifact.revision` and `artifact.digest` are unchanged. `nextOffset` is left
+out past 10000: add conditions to reach the remaining rows.
+
+A call fails when a selected file is empty, binary, a symlink or not valid CSV, when a record
+has more than 100000 cells, or more or fewer than the header, and past 100000 groups, 1000000
+distinct values or 64 MiB of rows kept for `order_by` without groups. `unmatched` reports
+missing selectors as in `read_flux_artifact_files`.
 
 ### get_kubernetes_logs
 

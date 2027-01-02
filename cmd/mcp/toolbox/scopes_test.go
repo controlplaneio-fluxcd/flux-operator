@@ -109,6 +109,28 @@ func TestGetToolScopes(t *testing.T) {
 			},
 		},
 		{
+			name:     "read-only tool QueryFluxArtifactCSV",
+			tool:     ToolQueryFluxArtifactCSV,
+			readOnly: false,
+			expected: []Scope{
+				{
+					Name:        "toolbox:" + ToolQueryFluxArtifactCSV,
+					Description: "Allow querying CSV files in Flux artifacts.",
+					Tools:       []string{ToolQueryFluxArtifactCSV},
+				},
+				{
+					Name:        "toolbox:read_write",
+					Description: "Allow all operations.",
+					Tools:       []string{ToolQueryFluxArtifactCSV},
+				},
+				{
+					Name:        "toolbox:read_only",
+					Description: "Allow all read-only operations.",
+					Tools:       []string{ToolQueryFluxArtifactCSV},
+				},
+			},
+		},
+		{
 			name:     "read-only tool GetKubernetesAPIVersions",
 			tool:     ToolGetKubernetesAPIVersions,
 			readOnly: false,
